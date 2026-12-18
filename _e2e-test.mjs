@@ -49,20 +49,34 @@ console.log('HTTP', res.status, ' took', ((Date.now()-t0)/1000).toFixed(1)+'s')
 if (!j.success) { console.log('API error:', j.error); process.exit(1) }
 
 const html = j.report || ''
-// Look for revenue-record signals in the produced report
-const hits = {
+const partIV = html.slice(html.search(/PART IV\s*[—-]/i), html.search(/PART V\s*[—-]\s*ALERTS/i))
+const fails = []
+const check = (title, rows) => {
+  console.log('\n=== ' + title + ' ===')
+  for (const [k, ok] of Object.entries(rows)) { console.log((ok ? 'PASS' : 'FAIL').padEnd(5), k); if (!ok) fails.push(k) }
+}
+
+check('REVENUE RECORD CAPTURE', {
   'Koba village in report': /koba/i.test(html),
   'Survey 245/2 in report': /245\/2/.test(html),
-  'Entry 1121 (sale)': /1121/.test(html),
-  'Entry 1410 (sale to Shreeji)': /1410/.test(html),
-  'Rejected entry 1250 shown': /1250/.test(html),
-  'NA order NAB/GNR/245': /NAB\/GNR\/245|NA.*245|Non-Agricultural.*[Oo]rder/i.test(html),
-  'NOT provided / scan error (BAD)': /verification could not be completed|NOT PROVIDED FOR VERIFICATION|not found in the documents/i.test(html),
-}
-console.log('\n=== REVENUE RECORD CAPTURE CHECK ===')
-for (const [k,v] of Object.entries(hits)) console.log((v?'YES':'no ').padEnd(4), k)
+  'Entry 1121 (sale) in the chain': /1121/.test(partIV),
+  'Entry 1410 (sale to Shreeji) in the chain': /1410/.test(partIV),
+  'Chain is oldest-first (1121 before 1410)': partIV.indexOf('1121') >= 0 && partIV.indexOf('1121') < partIV.indexOf('1410'),
+  'Rejected entry 1250 reported': /1250/.test(html),
+  'NA order NAB/GNR/245': /NAB\/GNR\/245/i.test(html),
+  'Revenue Record was recognised (no scan-failure wording)': !/Revenue Record verification could not be completed|could not be positively identified|was not found in the documents produced/i.test(html),
+})
 
-// ── MASTER SPEC §12 — the nine fixed Parts, in order, and the vocabulary they must use ──
+// This test uploads ONLY a revenue record. The EC must therefore be reported as not provided —
+// never reconstructed from the FERFAR register.
+check('EC COMES ONLY FROM AN EC', {
+  'API returned zero EC rows': Array.isArray(j.ecRows) && j.ecRows.length === 0,
+  'No EC table in the report': !/<table class="ec-tbl">/.test(html),
+  'Report says the EC was not provided': /Encumbrance Certificate — NOT PROVIDED FOR VERIFICATION/.test(html),
+  'No unconditional CLEAR without an EC': j.verdict !== 'CLEAR',
+})
+
+// MASTER SPEC §12 — the nine fixed Parts, in order.
 const PARTS = [
   ['PART I', /PART I\s*[—-]\s*BORROWER, MORTGAGOR AND CURRENT OWNERSHIP/i],
   ['PART II', /PART II\s*[—-]\s*PROPERTY DESCRIPTION ALONG WITH BOUNDARIES/i],
@@ -74,27 +88,29 @@ const PARTS = [
   ['PART VIII', /PART VIII\s*[—-]\s*DOCUMENTS REQUIRED POST-DISBURSEMENT/i],
   ['PART IX', /PART IX\s*[—-]\s*FINAL RECOMMENDATION/i],
 ]
-console.log('\n=== REPORT STRUCTURE (master spec §12) ===')
 let prev = -1, ordered = true
+const structure = {}
 for (const [name, re] of PARTS) {
   const at = html.search(re)
   if (at < 0 || at < prev) ordered = false
   if (at >= 0) prev = at
-  console.log((at >= 0 ? 'YES' : 'no ').padEnd(4), name)
+  structure[name + ' present'] = at >= 0
 }
-const vocab = {
+check('REPORT STRUCTURE (master spec §12)', {
+  ...structure,
   'Parts appear in order': ordered,
   'Sub-sections A/B/C in Part I': /A\. Borrower Details/i.test(html) && /B\. Mortgagor Details/i.test(html) && /C\. Current Ownership/i.test(html),
-  'Part IV has EC sub-section': /Details of Encumbrance Certificate/i.test(html),
-  'Part IV has Regulatory sub-section': /Regulatory and Statutory Compliance/i.test(html),
-  'Part IV has Summary sub-section': /Summary of Title Chain/i.test(html),
-  'Mortgageability classified': /Mortgageable|Conditionally Mortgageable|Not Mortgageable/i.test(html),
-  'Risk tier is MODERATE or LOW only': /Lending Risk Tier/i.test(html) && !/HIGH RISK|UNACCEPTABLE RISK/i.test(html),
-  'Confidence has no HIGH tier (BAD if yes)': /HIGH CONFIDENCE/i.test(html),
+  'Part IV has the EC sub-section': /Details of Encumbrance Certificate/i.test(html),
+  // Removed from the report on request (commit 66a3f6b) — they must stay out.
+  'Removed sub-sections stay out': !/Regulatory and Statutory Compliance|Summary of Title Chain|Lending Risk Tier/i.test(html),
   'Final recommendation uses spec wording': /CLEAR AND MARKETABLE TITLE|CLEAR TITLE SUBJECT TO CONDITIONS|INSUFFICIENT DOCUMENTATION FOR FINAL TITLE CERTIFICATION/i.test(html),
-  'Old "TITLE NOT CLEAR" wording gone (BAD if yes)': /TITLE NOT CLEAR/i.test(html),
-  'EC table carries raw type + match confidence': /Type as Printed/i.test(html) && /Match Confidence/i.test(html),
-  'paiki still in report body (BAD only inside prop-para)': /class="prop-para"[^>]*>[^<]*\bpaiki\b/i.test(html),
-}
-for (const [k,v] of Object.entries(vocab)) console.log((v?'YES':'no ').padEnd(4), k)
+  'Old "TITLE NOT CLEAR" wording gone': !/TITLE NOT CLEAR/i.test(html),
+  'No "paiki" inside the property description': !/class="prop-para"[^>]*>[^<]*\bpaiki\b/i.test(html),
+  'No section failed to generate': !/could not be generated/i.test(html),
+  'Verdict was actually read (not PENDING)': j.verdict !== 'PENDING',
+})
+
 console.log('\nverdict returned by API:', j.verdict)
+if (process.argv[2]) { const fs = await import('node:fs'); fs.writeFileSync(process.argv[2], html); console.log('report saved to', process.argv[2]) }
+console.log(fails.length ? '\n' + fails.length + ' CHECK(S) FAILED' : '\nALL CHECKS PASSED')
+process.exit(fails.length ? 1 : 0)

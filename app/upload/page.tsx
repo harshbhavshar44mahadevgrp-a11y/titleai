@@ -1,6 +1,7 @@
 ﻿"use client"
 import { useState, useRef, useEffect } from 'react'
 import Sidebar from '@/components/Sidebar'
+import { mergeByKey, entryKey } from '@/lib/titleLogic'
 
 const DOC_TYPES = ['Sale Deed', 'Encumbrance Certificate (EC)', 'Revenue Record 7/12', 'NA Order', 'Development Permission', 'Draft Sale Deed', 'Property Card', 'Layout Approval', 'Mutation Entry', 'Completion Certificate', 'Mortgage Document', 'Other']
 
@@ -10,7 +11,18 @@ const FILE_TAGS = [
     // Revenue tag — lets the user mark the 7/12 / FERFAR so it gets the same
     // full-quality, all-pages priority scan as EC (drives the Part IV chain).
     { id: 'revenue', label: '📜 Revenue 7/12', color: '#a16207' },
+    // A standalone Mortgage Release / Reconveyance deed or lender's No-Dues letter (e.g. one
+    // executed after the EC was issued). It is read together with the EC and closes the matching charge.
+    { id: 'release', label: '🔓 Release Deed / NOC', color: '#16a34a' },
 ]
+
+// First guess of a file's tag from its name — the user can always change it. Untagged files are
+// read at reduced quality and an untagged EC is not read as an EC at all, so a good default matters.
+const guessTag = (name: string) =>
+    /(^|[^a-z])ec([^a-z]|$)|encumbrance|બોજા/i.test(name) ? 'ec'
+        : /(^|[^0-9])7[\s_\-\/.]?12([^0-9]|$)|ferfar|satbara|nondh|mutation|hakk|namuna|revenue|નોંધ|ફેરફાર/i.test(name) ? 'revenue'
+            : /release|reconvey|mukti|no[\s_\-]?due/i.test(name) ? 'release'
+                : 'auto'
 
 const CASE_TYPES = [
     { id: 'builder_purchase', label: 'Builder Purchase', icon: '🏗️', desc: 'New flat/plot from developer', color: '#f59e0b' },
@@ -50,6 +62,8 @@ export default function UploadPage() {
     const [reportData, setReportData] = useState<any>(null)
     const [step, setStep] = useState(0)
     const [progress, setProgress] = useState('')
+    // Things the user must know about this run: pages left out, files that could not be read.
+    const [notes, setNotes] = useState<string[]>([])
 
     const [bankName, setBankName] = useState('')
     const [applicantName, setApplicantName] = useState('')
@@ -104,7 +118,7 @@ export default function UploadPage() {
             return [...prev, ...toAdd.map(f => ({
                 name: f.name, size: (f.size / 1024).toFixed(1) + ' KB',
                 type: selectedType || 'Auto Detect',
-                docType: 'auto',
+                docType: guessTag(f.name),
                 fileRef: f
             }))]
         })
@@ -125,7 +139,8 @@ export default function UploadPage() {
         docType: string,
         pageBudget: number,
         quality: number,
-        maxPx: number
+        maxPx: number,
+        runNotes: string[]
     ): Promise<string> => {
         try {
             const pdfjsLib = await import('pdfjs-dist')
@@ -134,6 +149,8 @@ export default function UploadPage() {
             const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise
 
             const pagesToProcess = Math.min(pdf.numPages, pageBudget)
+            if (pdf.numPages > pageBudget && (docType === 'revenue' || docType === 'ec'))
+                runNotes.push(file.name + ': only the first ' + pageBudget + ' of ' + pdf.numPages + ' pages were read. Split the file and upload the remaining pages as a second file to include them.')
             let fullText = '\n===== DOCUMENT: ' + file.name + ' =====\n'
 
             for (let pageNum = 1; pageNum <= pagesToProcess; pageNum++) {
@@ -156,13 +173,13 @@ export default function UploadPage() {
                 // share the 4.5MB budget with other docs — we can therefore keep EVERY revenue
                 // page at full OCR-grade quality regardless of how long the register is.
                 let scaleCap = 1.6, pxCap = maxPx, q = quality
-                if (docType === 'revenue') { scaleCap = 2.5; pxCap = 1550; q = 0.80 }
+                if (docType === 'revenue' || docType === 'ec') { scaleCap = 2.5; pxCap = 1550; q = 0.80 }
                 const baseVp = page.getViewport({ scale: 1.0 })
                 const scale = Math.min(scaleCap, pxCap / Math.max(baseVp.width, baseVp.height))
                 const vp = page.getViewport({ scale })
                 const cv = document.createElement('canvas')
                 cv.width = vp.width; cv.height = vp.height
-                await page.render({ canvasContext: cv.getContext('2d')!, viewport: vp }).promise
+                await page.render({ canvas: cv, canvasContext: cv.getContext('2d')!, viewport: vp }).promise
                 imgArr.push({
                     base64: cv.toDataURL('image/jpeg', q).split(',')[1],
                     mediaType: 'image/jpeg',
@@ -171,7 +188,7 @@ export default function UploadPage() {
                 })
             }
             return fullText
-        } catch (e) { return '' }
+        } catch (e) { runNotes.push(file.name + ' could not be opened and was left out of the report.'); return '' }
     }
 
     // ================================================================
@@ -185,7 +202,11 @@ export default function UploadPage() {
         if (!bankName.trim()) { setErrorMsg('Bank Name bharo!'); return }
         if (!currentOwner.trim()) { setErrorMsg('Current Owner / Mortgagor bharo!'); return }
 
-        setGenerating(true); setReportData(null); setStep(0); setErrorMsg(''); setProgress('')
+        const missing = [!files.some(f => f.docType === 'ec') && 'EC', !files.some(f => f.docType === 'revenue') && 'Revenue 7/12'].filter(Boolean)
+        if (missing.length > 0 && !window.confirm('No file is tagged as ' + missing.join(' or ') + '.\n\nThe Encumbrance Certificate is read ONLY from files tagged "EC" — without that tag the report will say the EC was not provided. The title chain is built from files tagged "Revenue 7/12" — untagged, they are read at reduced quality and older entries are lost.\n\nPress Cancel to go back and tag the files, or OK to generate anyway.')) return
+
+        const runNotes: string[] = []
+        setGenerating(true); setReportData(null); setStep(0); setErrorMsg(''); setProgress(''); setNotes([])
         let s = 0
         const iv = setInterval(() => { s++; setStep(s); if (s >= steps.length) clearInterval(iv) }, 8000)
 
@@ -238,14 +259,16 @@ export default function UploadPage() {
                 // detail page falls beyond the budget would otherwise show only its number).
                 // Because revenue is scanned in its OWN chunked requests (not sharing the main
                 // 4.5MB budget), these pages always reach the deep-scan regardless of other files.
-                const pageBudget = f.docType === 'revenue' ? 24 : isPriority ? 3 : normalPageBudget
+                // The EC is scanned in its own requests too, so it gets all its pages — release deeds sit on
+                // the LATER pages of an EC, and cutting it at 3 pages left mortgages looking unreleased.
+                const pageBudget = f.docType === 'revenue' ? 24 : f.docType === 'ec' ? 20 : isPriority ? 3 : normalPageBudget
                 const quality = isPriority ? priorityQuality : normalQuality
                 const maxPx = isPriority ? priorityMaxPx : normalMaxPx
 
                 setProgress('Processing: ' + file.name + ' [' + (f.docType === 'ec' ? 'EC DEEP SCAN' : f.docType === 'revenue' ? 'REVENUE DEEP SCAN' : isPriority ? 'PRIORITY' : 'AUTO') + ']')
 
                 if (file.type === 'application/pdf') {
-                    allText += await extractTextFromPDF(file, imageFiles, f.docType, pageBudget, quality, maxPx)
+                    allText += await extractTextFromPDF(file, imageFiles, f.docType, pageBudget, quality, maxPx, runNotes)
                 } else if (file.type.startsWith('image/')) {
                     const base64 = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve((reader.result as string).split(',')[1]); reader.onerror = reject; reader.readAsDataURL(file) })
                     imageFiles.push({ base64, mediaType: file.type || 'image/jpeg', name: file.name, docType: f.docType })
@@ -254,78 +277,77 @@ export default function UploadPage() {
 
             if (imageFiles.length === 0) throw new Error('PDF process nahi hua.')
 
-            // ── DEDICATED REVENUE-RECORD PASS (its own request, its own 4.5MB budget) ──
-            // SaaS reality: clients dump ALL their documents. If the Revenue detail register
-            // shares one 4.5MB request with 10+ other files, its pages get squeezed out and
-            // only Nondh numbers survive. So we send the tagged Revenue pages in their OWN
-            // request(s) — chunked and scanned in parallel — merge the result, and the main
-            // report request then EXCLUDES revenue images and just carries the pre-computed
-            // revData. This makes per-Nondh date/detail reliable no matter how many files are
-            // uploaded — no "upload fewer files" instruction needed.
-            // richness = how many detail fields an entry actually carries. Used so that when the
-            // same Nondh is read in two chunks (once with full detail, once number-only) we keep
-            // the RICHER read — detail is never lost in the merge.
-            const richness = (e: any) => ['d', 'r', 'po', 'no', 'n', 's', 'sd', 'cd', 'rm', 'sv'].reduce((c, k) => c + (e && e[k] ? 1 : 0), 0)
-            const mergeRevData = (parts: any[]): any => {
-                const valid = parts.filter(Boolean)
-                if (valid.length === 0) return null
-                const pick = (k: string) => { for (const p of valid) if (p && p[k]) return p[k]; return '' }
-                const order: string[] = []; const byKey = new Map<string, any>()
-                for (const p of valid) {
-                    const ents = (p && (p.mutation_entries || p.entries)) || []
-                    for (const e of ents) {
-                        const key = String(e.e || e.entry_no || JSON.stringify(e))
-                        if (!byKey.has(key)) { order.push(key); byKey.set(key, e) }
-                        else if (richness(e) > richness(byKey.get(key))) byKey.set(key, e)
-                    }
-                }
-                return {
+            // ── DEDICATED SCANS: Revenue Record and EC, each in its OWN requests ──
+            // Clients upload everything they have. If the Revenue register or the EC shared one
+            // 4.5MB request with 10+ other files their pages were squeezed out, so both are sent
+            // separately, in small page-chunks scanned in parallel, and the main request carries
+            // only the already-read data.
+            const scanDoc = async (mode: 'revenue-scan' | 'ec-scan', pages: any[], extra: any[] = []) => {
+                // 5-page chunks overlapping by one page: small enough that a reply is never cut off
+                // mid-list, and an entry that straddles a page break sits whole inside one chunk.
+                const SIZE = 5, STEP = 4
+                const chunks: any[][] = []
+                for (let i = 0; i < pages.length; i += STEP) { chunks.push(pages.slice(i, i + SIZE)); if (i + SIZE >= pages.length) break }
+                if (extra.length) chunks[0] = [...chunks[0], ...extra]
+                const label = mode === 'revenue-scan' ? 'Revenue Record' : 'Encumbrance Certificate'
+                const once = (chunk: any[], idx: number) => fetch('/api/analyze', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ mode, continuation: idx > 0, images: chunk.map((img: any) => ({ data: img.base64, mediaType: img.mediaType, name: img.name, docType: img.docType })) })
+                }).then(r => r.json()).catch(() => null)
+                const parts = await Promise.all(chunks.map(async (chunk, idx) => {
+                    const data = (r: any) => r?.revData || r?.ecData || null
+                    let res = await once(chunk, idx)
+                    if (!res?.success || !data(res)) res = await once(chunk, idx)   // one retry
+                    // A chunk that still fails would silently remove 4-5 pages from the report —
+                    // stop instead, so a report is never generated from a partly-read document.
+                    if (!res?.success) throw new Error(label + ' scan failed' + (res?.error ? ' (' + res.error + ')' : '') + '. No report was generated — please click Generate again.')
+                    return data(res)
+                }))
+                return parts.filter(Boolean)
+            }
+
+            const revImages = imageFiles.filter(i => i.docType === 'revenue')
+            const ecImages = imageFiles.filter(i => i.docType === 'ec')
+            const releaseImages = imageFiles.filter(i => i.docType === 'release')
+            let precomputedRevData: any = null, precomputedEcData: any = null
+
+            if (revImages.length > 0 || ecImages.length > 0)
+                setProgress('Deep-scanning ' + [revImages.length > 0 && 'Revenue Record (' + revImages.length + ' pages)', ecImages.length > 0 && 'EC (' + ecImages.length + ' pages)'].filter(Boolean).join(' and ') + ' separately...')
+            const [revParts, ecParts] = await Promise.all([
+                revImages.length > 0 ? scanDoc('revenue-scan', revImages) : Promise.resolve(null),
+                // A tagged release deed is read alongside the EC so it can close the matching charge.
+                ecImages.length > 0 ? scanDoc('ec-scan', ecImages, releaseImages) : Promise.resolve(null),
+            ])
+            if (revParts) {
+                const pick = (k: string) => { for (const p of revParts) if (p[k]) return p[k]; return '' }
+                precomputedRevData = {
                     document_type_found: pick('document_type_found'),
                     village: pick('village'), taluka: pick('taluka'), district: pick('district'),
                     survey_block_no: pick('survey_block_no'), total_area: pick('total_area'),
                     land_use: pick('land_use'), tenure: pick('tenure'),
                     ownership_column: pick('ownership_column'), boja_column: pick('boja_column'),
                     ganot_column: pick('ganot_column'), na_order: pick('na_order'),
-                    entries: order.map(k => byKey.get(k)),
+                    // The same Nondh read in two chunks is merged field by field — never lost, never doubled.
+                    entries: mergeByKey(revParts.flatMap((p: any) => p.mutation_entries || p.entries || []), entryKey),
                 }
             }
-
-            const revImages = imageFiles.filter(i => i.docType === 'revenue')
-            const otherImages = imageFiles.filter(i => i.docType !== 'revenue')
-            let precomputedRevData: any = null
-            let mainImages = imageFiles
-
-            if (revImages.length > 0) {
-                try {
-                    setProgress('Deep-scanning Revenue Record separately (' + revImages.length + ' pages)...')
-                    const CHUNK = 8
-                    const chunks: any[][] = []
-                    for (let i = 0; i < revImages.length; i += CHUNK) chunks.push(revImages.slice(i, i + CHUNK))
-                    // Each chunk gets one automatic retry if it comes back empty/failed, so a
-                    // single transient error never silently drops a whole page-group of entries.
-                    const scanChunk = async (chunk: any[]) => {
-                        const once = () => fetch('/api/analyze', {
-                            method: 'POST', headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({
-                                mode: 'revenue-scan',
-                                images: chunk.map((img: any) => ({ data: img.base64, mediaType: img.mediaType, name: img.name, docType: img.docType })),
-                            })
-                        }).then(r => r.ok ? r.json() : null).catch(() => null)
-                        const ok = (r: any) => !!(r && r.revData && (((r.revData.entries || r.revData.mutation_entries || []).length > 0) || r.revData.village || r.revData.survey_block_no))
-                        let res = await once()
-                        if (!ok(res)) res = await once()
-                        return res
-                    }
-                    const scanResults = await Promise.all(chunks.map(scanChunk))
-                    precomputedRevData = mergeRevData(scanResults.map((s: any) => s?.revData))
-                    // Main request excludes the (already-scanned) revenue pages. If revenue was
-                    // the ONLY thing uploaded, send just 1-2 revenue pages so the main request is
-                    // non-empty and small (revData already carries the full chain) — avoids a 413.
-                    if (precomputedRevData) mainImages = otherImages.length > 0 ? otherImages : revImages.slice(0, 2)
-                    const revEntries = (precomputedRevData?.entries || []).length
-                    setProgress('Revenue Record scanned: ' + revEntries + ' mutation entries found ✓')
-                } catch { precomputedRevData = null; mainImages = imageFiles }
+            if (ecParts) {
+                if (ecParts.length === 0) throw new Error('The Encumbrance Certificate could not be read. No report was generated — please click Generate again.')
+                precomputedEcData = {
+                    is_ec: ecParts.some((p: any) => p.is_ec !== false),
+                    metas: ecParts.filter((p: any) => p.ec_app_number).map((p: any) => ({ ec_app_number: p.ec_app_number, ec_date: p.ec_date, ec_from: p.ec_from, ec_to: p.ec_to })),
+                    rows: ecParts.flatMap((p: any) => p.rows || []),
+                    pre_screen_releases: ecParts.flatMap((p: any) => p.pre_screen_releases || []),
+                }
             }
+            if (precomputedRevData || precomputedEcData)
+                setProgress([precomputedRevData && 'Revenue Record: ' + precomputedRevData.entries.length + ' mutation entries ✓', precomputedEcData && 'EC: ' + precomputedEcData.rows.length + ' rows ✓'].filter(Boolean).join(' · '))
+
+            // The main request carries only the pages that were NOT already read above.
+            let mainImages = imageFiles.filter(i => !(i.docType === 'revenue' && precomputedRevData) && !(i.docType === 'ec' && precomputedEcData))
+            // Every uploaded file, so the report's document list still includes the EC and the
+            // Revenue Record even though their pages are not in the main request.
+            const docList = pdfFiles.map(f => ({ name: f.name, docType: f.docType, pages: imageFiles.filter(i => i.name === f.name || i.name.startsWith(f.name + '_p')).length }))
 
             // ── FINAL SIZE CHECK on the MAIN request images (revenue handled separately above) ──
             let totalRawBytes = mainImages.reduce((sum, img) => sum + (img.base64.length * 0.75), 0)
@@ -345,8 +367,7 @@ export default function UploadPage() {
                 setProgress('Large upload — trimmed to ' + mainImages.length + ' pages to fit limit...')
             }
 
-            const ecCount = mainImages.filter(i => i.docType === 'ec').length
-            setProgress('AI analysis: ' + (precomputedRevData ? 'Revenue ✓ + ' : '') + (ecCount > 0 ? ecCount + ' EC pages + ' : '') + mainImages.length + ' pages...')
+            setProgress('AI analysis: ' + (precomputedRevData ? 'Revenue ✓ + ' : '') + (precomputedEcData ? 'EC ✓ + ' : '') + mainImages.length + ' pages...')
 
             const res = await fetch('/api/analyze', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -355,7 +376,7 @@ export default function UploadPage() {
                         data: img.base64, mediaType: img.mediaType,
                         name: img.name, docType: img.docType
                     })),
-                    revData: precomputedRevData,
+                    revData: precomputedRevData, ecData: precomputedEcData, docList,
                     caseType, appId: 'AUTO-' + Date.now().toString().slice(-6),
                     bankName: bankName.trim(), loanType: loanTypeMap[caseType] || 'LAP',
                     applicantName: applicantName.trim(), coApplicant: coApplicant.trim(),
@@ -383,7 +404,7 @@ export default function UploadPage() {
             const data = await res.json()
             clearInterval(iv); setStep(steps.length)
             if (data.success) {
-                setTimeout(() => { setReportData({ htmlReport: data.report }); setGenerating(false); setProgress('') }, 300)
+                setTimeout(() => { setReportData({ htmlReport: data.report }); setNotes(runNotes); setGenerating(false); setProgress('') }, 300)
             } else throw new Error(data.error || 'Analysis failed')
         } catch (err: any) {
             clearInterval(iv); setErrorMsg('Error: ' + (err.message || 'Unknown error')); setGenerating(false); setProgress('')
@@ -637,8 +658,14 @@ export default function UploadPage() {
                                 <button onClick={handleOpenTab} style={{ background: 'rgba(99,102,241,0.15)', border: '1px solid rgba(99,102,241,0.4)', borderRadius: '10px', padding: '10px 20px', fontSize: '13px', fontWeight: '800', cursor: 'pointer', color: '#6366f1' }}>🔗 OPEN IN NEW TAB</button>
                                 <button onClick={handlePrint} style={{ background: 'linear-gradient(135deg,#10b981,#059669)', color: '#fff', border: 'none', borderRadius: '10px', padding: '10px 24px', fontSize: '13px', fontWeight: '800', cursor: 'pointer' }}>↓ DOWNLOAD PDF</button>
                             </div>
+                            {notes.length > 0 && (
+                                <div style={{ marginBottom: '16px', padding: '12px 18px', background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.4)', borderRadius: '10px', color: '#fcd34d', fontSize: '12px' }}>
+                                    <strong>Please note — this report does not cover everything you uploaded:</strong>
+                                    <ul style={{ margin: '6px 0 0 18px' }}>{notes.map((n, i) => <li key={i}>{n}</li>)}</ul>
+                                </div>
+                            )}
                             <div style={{ background: '#fff', borderRadius: '16px', overflow: 'hidden', border: '1px solid rgba(99,102,241,0.3)', boxShadow: '0 20px 60px rgba(0,0,0,0.5)' }}>
-                                <iframe srcDoc={reportData.htmlReport} style={{ width: '100%', height: '950px', border: 'none', display: 'block' }} title="Legal Scrutiny Report" />
+                                <iframe sandbox="allow-same-origin" srcDoc={reportData.htmlReport} style={{ width: '100%', height: '950px', border: 'none', display: 'block' }} title="Legal Scrutiny Report" />
                             </div>
                         </div>
                     )}
