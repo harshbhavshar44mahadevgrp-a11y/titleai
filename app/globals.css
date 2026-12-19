@@ -1,41 +1,217 @@
 @import "tailwindcss";
 
-* {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
+/* ──────────────────────────────────────────────────────────────────────────────────────
+   TITLEMATRIX design system — "registry paper"
+   World: the sub-registrar's office — paper, ink, registers, stamps.
+   One warm neutral ramp, three text roles, ONE accent (registry-stamp green).
+   Chrome stays quiet; richness is kept for the report preview and the verdict stamp.
+   ────────────────────────────────────────────────────────────────────────────────────── */
+@theme {
+  /* surfaces */
+  --color-paper: #f7f4ee;        /* page */
+  --color-paper-deep: #f0ebe1;   /* sidebar, wells */
+  --color-card: #fdfbf7;         /* cards */
+  --color-raised: #efe9df;       /* active rows, wells */
+  --color-sheet: #ffffff;        /* inputs, controls, the report sheet */
+  /* ink */
+  --color-ink: #1f1b16;          /* primary text */
+  --color-ink-2: #5e554a;        /* secondary text */
+  --color-ink-3: #7b7266;        /* muted text, icons */
+  --color-ink-hover: #332d26;    /* hover of an ink-filled button */
+  --color-placeholder: #a39b8e;
+  /* hairlines */
+  --color-line: rgb(31 27 22 / 0.09);
+  --color-line-strong: rgb(31 27 22 / 0.16);
+  /* the one accent */
+  --color-seal: #1f5a43;
+  --color-seal-deep: #174634;
+  --color-seal-soft: #e3ece5;
+  --color-on-seal: #ffffff;      /* text and icons on a seal fill */
+  --color-logo-dot: #7fc2a2;     /* the newest link in the logo mark */
+  /* meaning only */
+  --color-ok: #2f7d4f;
+  --color-ok-soft: #e3efe6;
+  --color-caution: #8a5a0b;
+  --color-caution-soft: #f5ead3;
+  --color-stop: #a8322a;
+  --color-stop-soft: #f6e2de;
+  --color-bar-caution: #c8922e;  /* the amber of a chart bar / rating star */
+  --shadow-sheet: 0 1px 2px rgb(0 0 0 / 0.05), 0 24px 48px rgb(31 27 22 / 0.10);
+
+  --font-sans: var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-newsreader), ui-serif, Georgia, serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, "SFMono-Regular", monospace;
+
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-:root {
-  --bg-primary: #0a0a0f;
-  --bg-card: #111118;
-  --bg-border: #1e1e2e;
-  --brand: #6366f1;
-  --brand-hover: #4f46e5;
-  --text-primary: #ffffff;
-  --text-secondary: #9ca3af;
-  --text-muted: #4b5563;
-  --success: #10b981;
-  --warning: #f59e0b;
-  --danger: #ef4444;
+/* The light values again, as a scope: wrap anything that must stay a white document (the report
+   sheet) in data-theme="light" and it keeps paper-and-ink colours inside a dark page. */
+[data-theme="light"] {
+  --color-paper: #f7f4ee; --color-paper-deep: #f0ebe1; --color-card: #fdfbf7; --color-raised: #efe9df; --color-sheet: #ffffff;
+  --color-ink: #1f1b16; --color-ink-2: #5e554a; --color-ink-3: #7b7266; --color-ink-hover: #332d26; --color-placeholder: #a39b8e;
+  --color-line: rgb(31 27 22 / 0.09); --color-line-strong: rgb(31 27 22 / 0.16);
+  --color-seal: #1f5a43; --color-seal-deep: #174634; --color-seal-soft: #e3ece5; --color-on-seal: #ffffff; --color-logo-dot: #7fc2a2;
+  --color-ok: #2f7d4f; --color-ok-soft: #e3efe6; --color-caution: #8a5a0b; --color-caution-soft: #f5ead3;
+  --color-stop: #a8322a; --color-stop-soft: #f6e2de; --color-bar-caution: #c8922e;
+  --shadow-sheet: 0 1px 2px rgb(0 0 0 / 0.05), 0 24px 48px rgb(31 27 22 / 0.10);
+  color: var(--color-ink);
 }
 
+/* Dark: the same room at night — a warm near-black, never blue. Depth comes from surface steps
+   and hairlines. The accent lightens so it stays readable; text on it turns dark. */
+[data-theme="dark"] {
+  --color-paper: #151412; --color-paper-deep: #100f0d; --color-card: #1b1a17; --color-raised: #262420; --color-sheet: #201e1b;
+  --color-ink: #efe9de; --color-ink-2: #aea698; --color-ink-3: #8a8377; --color-ink-hover: #d8d1c4; --color-placeholder: #6f695f;
+  --color-line: rgb(239 233 222 / 0.08); --color-line-strong: rgb(239 233 222 / 0.15);
+  --color-seal: #5fb08c; --color-seal-deep: #74c09d; --color-seal-soft: #1b2a23; --color-on-seal: #0c1a13; --color-logo-dot: #1f5a43;
+  --color-ok: #6fbd8d; --color-ok-soft: #1a2a20; --color-caution: #d8a544; --color-caution-soft: #2d2515;
+  --color-stop: #e47b70; --color-stop-soft: #321c19; --color-bar-caution: #d8a544;
+  --shadow-sheet: 0 1px 2px rgb(0 0 0 / 0.4), 0 24px 56px rgb(0 0 0 / 0.5);
+  color-scheme: dark;
+}
+/* While the theme is switching (class set for ~300ms by the toggle) colours ease instead of snapping. */
+.theme-switching, .theme-switching * {
+  transition: background-color 280ms var(--ease-out-soft), border-color 280ms var(--ease-out-soft), color 280ms var(--ease-out-soft), fill 280ms var(--ease-out-soft) !important;
+}
+
+html { background: var(--color-paper); }
 body {
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  font-family: 'Inter', system-ui, sans-serif;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 22px;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+::selection { background: var(--color-seal-soft); }
+:focus-visible { outline: 2px solid var(--color-seal); outline-offset: 2px; border-radius: 4px; }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--color-line-strong); border-radius: 8px; border: 2px solid var(--color-paper); }
+
+@layer components {
+  /* ── type ── */
+  .display { font-family: var(--font-serif); font-weight: 400; letter-spacing: -0.02em; line-height: 1.06; }
+  .page-title { font-family: var(--font-serif); font-weight: 400; font-size: 32px; line-height: 1.15; letter-spacing: -0.01em; color: var(--color-ink); }
+  .section-title { font-size: 15px; line-height: 22px; font-weight: 500; color: var(--color-ink); }
+  .meta { font-family: var(--font-mono); font-size: 12px; line-height: 16px; color: var(--color-ink-3); font-variant-numeric: tabular-nums; }
+  /* the signature: register-style figures — deed numbers, dates, entry numbers */
+  .reg { font-family: var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: 0; }
+
+  /* ── buttons ── */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    height: 36px; padding: 0 16px; border-radius: 8px;
+    font-size: 14px; line-height: 20px; font-weight: 500; white-space: nowrap; cursor: pointer;
+    border: 1px solid transparent;
+    transition: background-color 150ms var(--ease-out-soft), border-color 150ms var(--ease-out-soft), color 150ms var(--ease-out-soft), transform 150ms var(--ease-out-soft);
+  }
+  .btn:active { transform: scale(0.98); }
+  .btn:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
+  .btn-lg { height: 44px; padding: 0 20px; font-size: 15px; }
+  .btn-sm { height: 32px; padding: 0 12px; font-size: 13px; }
+  .btn-primary { background: var(--color-ink); color: var(--color-paper); }
+  .btn-primary:hover:not(:disabled) { background: var(--color-ink-hover); }
+  .btn-accent { background: var(--color-seal); color: var(--color-on-seal); }
+  .btn-accent:hover:not(:disabled) { background: var(--color-seal-deep); }
+  .btn-secondary { background: var(--color-card); color: var(--color-ink); border-color: var(--color-line-strong); }
+  .btn-secondary:hover:not(:disabled) { background: var(--color-raised); }
+  .btn-ghost { background: transparent; color: var(--color-ink-2); }
+  .btn-ghost:hover:not(:disabled) { background: var(--color-raised); color: var(--color-ink); }
+  .btn-danger { background: var(--color-card); color: var(--color-stop); border-color: color-mix(in srgb, var(--color-stop) 32%, transparent); }
+  .btn-danger:hover:not(:disabled) { background: var(--color-stop-soft); }
+
+  /* ── surfaces ── */
+  .card { background: var(--color-card); border: 1px solid var(--color-line); border-radius: 14px; }
+  .well { background: var(--color-paper-deep); border: 1px solid var(--color-line); border-radius: 10px; }
+  .hairline { border-color: var(--color-line); }
+
+  /* ── forms ── */
+  .label { display: block; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--color-ink-2); margin-bottom: 4px; }
+  .field {
+    width: 100%; height: 40px; padding: 0 12px; border-radius: 8px;
+    background: var(--color-sheet); color: var(--color-ink); font-size: 14px; line-height: 20px;
+    border: 1px solid var(--color-line-strong);
+    transition: border-color 150ms var(--ease-out-soft), box-shadow 150ms var(--ease-out-soft);
+  }
+  textarea.field { height: auto; padding: 10px 12px; line-height: 22px; resize: vertical; }
+  .field::placeholder { color: var(--color-placeholder); }
+  .field:hover { border-color: var(--color-ink-3); }
+  .field:focus { outline: none; border-color: var(--color-seal); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-seal) 18%, transparent); }
+
+  /* ── small things ── */
+  .tag {
+    display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: 6px;
+    font-family: var(--font-mono); font-size: 12px; line-height: 16px; color: var(--color-ink-2);
+    background: var(--color-raised); border: 1px solid var(--color-line);
+  }
+  .tag-ok { color: var(--color-ok); background: var(--color-ok-soft); border-color: color-mix(in srgb, var(--color-ok) 22%, transparent); }
+  .tag-caution { color: var(--color-caution); background: var(--color-caution-soft); border-color: color-mix(in srgb, var(--color-caution) 22%, transparent); }
+  .tag-stop { color: var(--color-stop); background: var(--color-stop-soft); border-color: color-mix(in srgb, var(--color-stop) 22%, transparent); }
+  .dot { width: 6px; height: 6px; border-radius: 999px; background: currentColor; flex: none; }
+
+  .note { border-radius: 10px; padding: 12px 16px; font-size: 14px; line-height: 20px; border: 1px solid var(--color-line); background: var(--color-paper-deep); color: var(--color-ink-2); }
+  .note-caution { background: var(--color-caution-soft); border-color: color-mix(in srgb, var(--color-caution) 24%, transparent); color: var(--color-caution); }
+  .note-stop { background: var(--color-stop-soft); border-color: color-mix(in srgb, var(--color-stop) 24%, transparent); color: var(--color-stop); }
+  .note-ok { background: var(--color-ok-soft); border-color: color-mix(in srgb, var(--color-ok) 24%, transparent); color: var(--color-ok); }
+
+  /* ── the verdict stamp: the one place uppercase and colour are allowed to be loud ── */
+  .stamp {
+    display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 8px 14px; border-radius: 6px; transform: rotate(-3deg);
+    font-family: var(--font-mono); font-size: 11px; line-height: 14px; font-weight: 500;
+    letter-spacing: 0.08em; text-transform: uppercase; text-align: center;
+    color: var(--color-seal); border: 1.5px solid currentColor; outline: 1px solid currentColor; outline-offset: 2px;
+    background: transparent; opacity: 0.92;
+  }
+  .stamp-caution { color: var(--color-caution); }
+  .stamp-stop { color: var(--color-stop); }
+
+  /* ── tables ── */
+  .table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 20px; }
+  .table th { text-align: left; font-weight: 500; font-size: 13px; color: var(--color-ink-3); padding: 10px 16px; border-bottom: 1px solid var(--color-line-strong); }
+  .table td { padding: 12px 16px; border-bottom: 1px solid var(--color-line); color: var(--color-ink); vertical-align: middle; }
+  .table tr:last-child td { border-bottom: 0; }
+  .table tbody tr { transition: background-color 150ms var(--ease-out-soft); }
+  .table tbody tr:hover { background: color-mix(in srgb, var(--color-ink) 3%, transparent); }
+
+  /* ── motion: one entrance, used once per page ── */
+  .rise { animation: rise 420ms var(--ease-out-soft) both; }
+  .rise-2 { animation: rise 420ms var(--ease-out-soft) 60ms both; }
+  .rise-3 { animation: rise 420ms var(--ease-out-soft) 120ms both; }
+  .spin { animation: spin 900ms linear infinite; }
 }
 
-::-webkit-scrollbar {
-  width: 6px;
+/* ── landing: the scroll story ──
+   On wide screens with motion allowed the hero pins while five checks play out on the report page.
+   Everywhere else (.story-fallback) the same five steps are a plain list. */
+.story-stage { padding: 48px 0 64px; }
+@media (min-width: 1024px) and (prefers-reduced-motion: no-preference) {
+  .story-track { height: 600vh; }
+  .story-stage { position: sticky; top: 64px; height: calc(100vh - 64px); padding: 0; }
+  .story-fallback { display: none; }
+}
+.story-part { transition: opacity 420ms var(--ease-out-soft), background-color 420ms var(--ease-out-soft); }
+.pop { animation: pop 420ms var(--ease-out-soft) both; }
+.stamp-slam { animation: stamp-slam 520ms cubic-bezier(0.2, 1.4, 0.4, 1) both; }
+.stamp-ring { position: absolute; inset: -6px; border-radius: 10px; border: 1.5px solid var(--color-seal); animation: stamp-ring 700ms var(--ease-out-soft) 120ms both; pointer-events: none; }
+
+/* reveal on scroll: one short fade-and-rise, once */
+@media (prefers-reduced-motion: no-preference) {
+  .reveal { opacity: 0; transform: translateY(14px); transition: opacity 640ms var(--ease-out-soft), transform 640ms var(--ease-out-soft); transition-delay: var(--reveal-delay, 0ms); }
+  .reveal.in { opacity: 1; transform: none; }
 }
 
-::-webkit-scrollbar-track {
-  background: var(--bg-primary);
+@keyframes pop { 0% { transform: scale(0.3); opacity: 0; } 60% { transform: scale(1.2); opacity: 1; } 100% { transform: scale(1); } }
+@keyframes stamp-slam { 0% { transform: rotate(-14deg) scale(2.4); opacity: 0; } 55% { transform: rotate(-2deg) scale(0.94); opacity: 1; } 100% { transform: rotate(-3deg) scale(1); opacity: 0.92; } }
+@keyframes stamp-ring { 0% { transform: scale(0.9); opacity: 0.7; } 100% { transform: scale(1.5); opacity: 0; } }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .rise, .rise-2, .rise-3 { animation: none; }
 }
 
-::-webkit-scrollbar-thumb {
-  background: var(--bg-border);
-  border-radius: 3px;
-}
+

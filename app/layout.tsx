@@ -1,22 +1,28 @@
 ﻿import type { Metadata } from "next"
+import { IBM_Plex_Sans, IBM_Plex_Mono, Newsreader } from "next/font/google"
 import "./globals.css"
+import { THEME_SCRIPT } from "@/lib/theme"
+
+// Self-hosted by next/font (no request to Google at runtime, no layout shift).
+// Plex Sans: the interface. Plex Mono: register figures — deed numbers, dates, entry numbers.
+// Newsreader: large headlines only.
+const sans = IBM_Plex_Sans({ subsets: ["latin"], weight: ["400", "500", "600"], variable: "--font-plex-sans", display: "swap" })
+const mono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-plex-mono", display: "swap" })
+const serif = Newsreader({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-newsreader", display: "swap" })
 
 export const metadata: Metadata = {
-  title: "TITLEMATRIX.AI — Legal Scrutiny",
-  description: "Property Legal Intelligence",
+  title: "TitleMatrix — Title search reports for bank advocates",
+  description: "Legal scrutiny reports for Gujarat property titles, drafted from the documents you upload.",
 }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" data-theme="dark" suppressHydrationWarning className={`${sans.variable} ${mono.variable} ${serif.variable}`}>
       <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com"/>
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous"/>
-        <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet"/>
+        {/* applies the saved theme before first paint, so there is no flash of the other one */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
-      <body style={{ margin:0, padding:0, fontFamily:"'Outfit', sans-serif" }}>
-        {children}
-      </body>
+      <body>{children}</body>
     </html>
   )
 }

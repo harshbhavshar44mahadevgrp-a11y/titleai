@@ -155,6 +155,24 @@ export const ecRowKey = (r: any) => {
     const no = normNo(r?.col6_deed_no), d = dateKey(r?.col5_date)
     return no ? no + '|' + (d || '') : ''
 }
+// EC rows read in overlapping chunks. Deed numbers restart every year at each SRO, so a row is
+// "deed no. + date". But when one chunk read the date and the other did not, the two reads got
+// different keys and the same row was counted twice — a mortgage read twice and released once
+// then showed as still ACTIVE. An undated read is folded into the dated row with the same deed
+// number when there is exactly one such row (with two or more it cannot be told which).
+export function mergeECRows<T>(rows: T[]): T[] {
+    const merged = mergeByKey(rows, ecRowKey)
+    const out: T[] = []
+    for (const r of merged) {
+        const no = normNo((r as any)?.col6_deed_no)
+        if (no && !dateKey((r as any)?.col5_date)) {
+            const dated = merged.filter(x => x !== r && normNo((x as any)?.col6_deed_no) === no && dateKey((x as any)?.col5_date))
+            if (dated.length === 1) { Object.assign(dated[0] as any, union(r, dated[0])); continue }
+        }
+        out.push(r)
+    }
+    return out
+}
 
 // Mutation entries oldest -> newest. An entry whose date could not be read is placed by its Nondh
 // number instead (numbers run in sequence within a village register): it takes the date of the
@@ -174,26 +192,50 @@ export function sortEntries(entries: any[]): any[] {
 }
 
 // ── subject-unit filter ─────────────────────────────────────────────────────────────────
-const UNIT_SRC = '\\b(?:Flat|Unit|Shop|Office|Premises|Villa|Tenement)\\s*No\\.?\\s*([A-Za-z]?-?\\s?\\d+[A-Za-z]?)'
+// "Flat No. 401", "Flat No.401", "Flat 401", "Shop No: 4" — the "No." is optional, but the number
+// must stand alone ("Flat 4th floor" is not unit 4).
+const UNIT_SRC = '\\b(Flat|Unit|Shop|Office|Premises|Villa|Tenement)\\s*(?:No\\.?|Number)?\\s*[:\\-]?\\s*([A-Za-z]?-?\\s?\\d+[A-Za-z]?)\\b'
 const unitParts = (s: string) => { const m = String(s || '').replace(/[^0-9a-z]/gi, '').toLowerCase().match(/^([a-z]?)(\d+[a-z]?)$/); return m ? { block: m[1], no: m[2] } : null }
+// Kinds that can never be the same unit as each other ("Shop No. 4" is not "Flat No. 4").
+// Unit / Premises / Villa / Tenement are generic words and are matched on the number alone.
+const DISTINCT_KINDS = new Set(['flat', 'shop', 'office'])
 // "D-401" and "401" are the same flat (one side just carries the block letter); "C-401" and
 // "D-401" are not, and neither are "401" and "401A".
-export function sameUnit(a: string, b: string): boolean {
+export function sameUnit(a: string, b: string, kindA = '', kindB = ''): boolean {
     const A = unitParts(a), B = unitParts(b)
     if (!A || !B) return false
+    const ka = kindA.toLowerCase(), kb = kindB.toLowerCase()
+    if (DISTINCT_KINDS.has(ka) && DISTINCT_KINDS.has(kb) && ka !== kb) return false
     return A.no === B.no && (!A.block || !B.block || A.block === B.block)
 }
-export function subjectUnitNo(desc: string): string {
+export function subjectUnit(desc: string): { kind: string; no: string } {
     const m = new RegExp(UNIT_SRC, 'i').exec(String(desc || ''))
-    return m ? m[1].replace(/\s+/g, '') : ''
+    return m ? { kind: m[1].toLowerCase(), no: m[2].replace(/\s+/g, '') } : { kind: '', no: '' }
 }
+export function subjectUnitNo(desc: string): string { return subjectUnit(desc).no }
 // True when a passage names one or more units but NONE of them is the subject unit.
-export function aboutAnotherUnit(text: string, subjUnit: string): boolean {
+export function aboutAnotherUnit(text: string, subjUnit: string, subjKind = ''): boolean {
     if (!subjUnit) return false
     const re = new RegExp(UNIT_SRC, 'gi')
     let m: RegExpExecArray | null, named = false
-    while ((m = re.exec(String(text || ''))) !== null) { named = true; if (sameUnit(m[1], subjUnit)) return false }
+    while ((m = re.exec(String(text || ''))) !== null) { named = true; if (sameUnit(m[2], subjUnit, m[1], subjKind)) return false }
     return named
+}
+
+// ── mutation-entry numbers in the written chain ─────────────────────────────────────────
+// Part IV may cite a "Mutation Entry No." only if the Revenue Record reader actually read that
+// entry. The prompt says so; this enforces it. A number that is not on the list is not deleted
+// (a deed recital can legitimately cite a Nondh the register copy did not include) — it is
+// marked for the advocate to verify, so an invented number can never pass as a verified one.
+export function flagUnknownNondh(html: string, valid: Set<string>): { html: string; flagged: string[] } {
+    const flagged: string[] = []
+    const out = String(html || '').replace(/(Mutation\s+Entry\s+No\.?\s*)([0-9૦-૯][0-9૦-૯\/\-]*)/gi, (all, pre, num) => {
+        const n = normNo(num)
+        if (!n || valid.has(n)) return all
+        flagged.push(n)
+        return pre + num + ' [not found in the Revenue Record produced — to be verified]'
+    })
+    return { html: out, flagged }
 }
 
 // ── HTML safety ─────────────────────────────────────────────────────────────────────────
@@ -206,3 +248,29 @@ export const safeHtml = (h: any): string => String(h == null ? '' : h)
     .replace(/<\/?(script|style|iframe|object|embed|svg|math|link|meta|base|form|input|button|img|video|audio|source|a)\b[^>]*>/gi, '')
     .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
     .replace(/javascript\s*:/gi, '')
+
+// ── the five checks behind a verdict ────────────────────────────────────────────────────
+// A clear title needs ALL FIVE established (master spec §1). The analysis states each one on its
+// own line inside a ---CHECKS--- block; this reads that block. The result is what the report page
+// shows as "4 of 5 established" — a count of named checks, never a probability or a score.
+export interface TitleCheck { key: string; label: string; ok: boolean | null; reason: string }
+export const CHECK_KEYS: [string, string][] = [
+    ['OWNERSHIP', 'Ownership'],
+    ['CHAIN', 'Chain of title'],
+    ['ENCUMBRANCE', 'Encumbrances'],
+    ['REVENUE', 'Revenue record'],
+    ['MORTGAGEABILITY', 'Mortgageability'],
+]
+export function parseChecks(text: any): { checks: TitleCheck[]; conditions: string[] } {
+    const t = String(text || '')
+    const block = t.match(/---\s*CHECKS\s*---([\s\S]*?)(?:---\s*END CHECKS\s*---|FINAL[_ ]VERDICT|$)/i)?.[1] || ''
+    const checks = CHECK_KEYS.map(([key, label]) => {
+        // "NOT ESTABLISHED" must be tried first: it contains the word "ESTABLISHED".
+        const m = block.match(new RegExp('^\\s*[*_-]*\\s*' + key + '\\s*[*_]*\\s*:\\s*[*_]*\\s*(NOT ESTABLISHED|ESTABLISHED)\\b[*_]*\\s*[—–:-]*\\s*(.*)$', 'im'))
+        // ok === null: the analysis did not state this check (cut off, or malformed) — "not assessed".
+        return { key, label, ok: m ? m[1].toUpperCase() === 'ESTABLISHED' : null, reason: m ? m[2].trim() : '' }
+    })
+    const c = block.match(/CONDITIONS\s*:\s*([\s\S]*)$/i)?.[1] || ''
+    const conditions = c.split('\n').map(l => l.replace(/^\s*[-•*\d.)]+\s*/, '').trim()).filter(l => l && !/^none\.?$/i.test(l))
+    return { checks, conditions }
+}

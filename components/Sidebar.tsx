@@ -1,93 +1,109 @@
 ﻿"use client"
+import { useEffect, useState } from 'react'
+import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
+import { FilePlus2, FileText, LayoutDashboard, CreditCard, UserRound, LogOut, Menu, X, Loader2, ListChecks, type LucideIcon } from 'lucide-react'
+import { supabase } from '@/lib/supabase'
+import { sessionUser } from '@/lib/account'
+import Logo from './Logo'
+import ThemeToggle from './ThemeToggle'
+import { useGenerations, menuCount, runningCount } from '@/lib/generations'
 
-const NAV = [
+const NAV: { group: string; items: { path: string; label: string; icon: LucideIcon }[] }[] = [
     {
-        group: 'DOCUMENTS',
+        group: 'Reports',
         items: [
-            { path: '/upload', label: 'Upload Docs', icon: '📤' },
-            { path: '/reports', label: 'My Reports', icon: '📄' },
-        ]
+            { path: '/upload', label: 'New report', icon: FilePlus2 },
+            { path: '/reports', label: 'My reports', icon: FileText },
+        ],
     },
     {
-        group: 'WORKSPACE',
+        group: 'Workspace',
         items: [
-            { path: '/dashboard', label: 'Dashboard', icon: '📊' },
-            { path: '/payments', label: 'Payments', icon: '💳' },
-            { path: '/feedback', label: 'Feedback', icon: '💬' },
-            { path: '/profile', label: 'Profile', icon: '👤' },
-        ]
+            { path: '/dashboard', label: 'Overview', icon: LayoutDashboard },
+            { path: '/payments', label: 'Billing', icon: CreditCard },
+            { path: '/profile', label: 'Profile', icon: UserRound },
+        ],
     },
 ]
 
 export default function Sidebar() {
     const path = usePathname()
     const router = useRouter()
+    const [email, setEmail] = useState('')
+    const [open, setOpen] = useState(false)   // small screens only
+    // The queue row exists only while there is something in it: reports being generated, or
+    // finished ones not looked at yet. Otherwise the menu is exactly as it always is.
+    const jobs = useGenerations()
+    const queueCount = menuCount(jobs), queueRunning = runningCount(jobs)
+
+    useEffect(() => { sessionUser().then(user => setEmail(user?.email || '')) }, [])
+    const signOut = async () => { await supabase.auth.signOut(); router.replace('/login') }
 
     return (
-        <div style={{
-            width: '220px', minHeight: '100vh',
-            background: '#0a0a0f',
-            borderRight: '1px solid rgba(99,102,241,0.15)',
-            display: 'flex', flexDirection: 'column',
-            fontFamily: 'sans-serif', position: 'fixed',
-            left: 0, top: 0, bottom: 0, zIndex: 50,
-        }}>
-
-            {/* LOGO */}
-            <div style={{ padding: '24px 20px 16px', borderBottom: '1px solid rgba(99,102,241,0.1)' }}>
-                <div style={{ fontSize: '20px', fontWeight: '800', color: '#fff', letterSpacing: '0.5px' }}>
-                    TITLEMATRIX<span style={{ color: '#6366f1' }}>.AI</span>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px' }}>
-                    <div style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#10b981' }} />
-                    <span style={{ fontSize: '10px', color: '#10b981', fontWeight: '600', letterSpacing: '1px' }}>SYSTEM ONLINE</span>
+        <>
+            {/* small screens: a top bar with one menu button */}
+            <div className="lg:hidden fixed top-0 inset-x-0 z-40 h-14 px-4 flex items-center justify-between bg-paper-deep border-b border-line">
+                <Link href="/" aria-label="TitleMatrix home"><Logo /></Link>
+                <div className="flex items-center gap-1">
+                    <ThemeToggle />
+                    <button className="btn btn-ghost btn-sm !px-2" onClick={() => setOpen(o => !o)} aria-label={open ? 'Close menu' : 'Open menu'}>
+                        {open ? <X size={18} strokeWidth={1.5} /> : <Menu size={18} strokeWidth={1.5} />}
+                    </button>
                 </div>
             </div>
+            {open && <div className="lg:hidden fixed inset-0 z-40 bg-ink/20" onClick={() => setOpen(false)} />}
 
-            {/* NAV */}
-            <nav style={{ flex: 1, padding: '16px 12px' }}>
-                {NAV.map(group => (
-                    <div key={group.group} style={{ marginBottom: '24px' }}>
-                        <div style={{ fontSize: '10px', fontWeight: '700', color: '#475569', letterSpacing: '1.5px', padding: '0 8px', marginBottom: '8px' }}>
-                            {group.group}
+            <aside className={`fixed z-50 top-0 bottom-0 left-0 w-[248px] flex flex-col bg-paper-deep border-r border-line transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${open ? 'translate-x-0' : '-translate-x-full'} lg:translate-x-0`}>
+                <div className="h-16 pl-5 pr-3 flex items-center justify-between">
+                    <Link href="/" aria-label="TitleMatrix home"><Logo /></Link>
+                    <ThemeToggle className="hidden lg:inline-flex" />
+                </div>
+
+                <nav className="flex-1 px-3 pb-4 overflow-y-auto">
+                    {NAV.map(group => (
+                        <div key={group.group}>
+                            <div className="px-3 pt-6 pb-2 text-[12px] leading-4 text-ink-3">{group.group}</div>
+                            <div className="flex flex-col gap-0.5">
+                                {group.items.map(item => {
+                                    const active = path === item.path || path.startsWith(item.path + '/')
+                                    const Icon = item.icon
+                                    return (
+                                        <Link key={item.path} href={item.path} onClick={() => setOpen(false)}
+                                            aria-current={active ? 'page' : undefined}
+                                            className={`h-9 px-3 flex items-center gap-2.5 rounded-lg text-[14px] leading-5 transition-colors duration-150 ${active
+                                                ? 'bg-card text-ink font-medium border border-line shadow-[0_1px_2px_rgb(0_0_0/0.04)]'
+                                                : 'text-ink-2 border border-transparent hover:bg-raised hover:text-ink'}`}>
+                                            <Icon size={16} strokeWidth={1.5} className={active ? 'text-seal' : 'text-ink-3'} />
+                                            <span>{item.label}</span>
+                                        </Link>
+                                    )
+                                })}
+                                {group.group === 'Reports' && queueCount > 0 && (
+                                    <Link href="/generations" onClick={() => setOpen(false)} aria-current={path === '/generations' ? 'page' : undefined}
+                                        className={`rise h-9 px-3 flex items-center gap-2.5 rounded-lg text-[14px] leading-5 transition-colors duration-150 ${path === '/generations'
+                                            ? 'bg-card text-ink font-medium border border-line shadow-[0_1px_2px_rgb(0_0_0/0.04)]'
+                                            : 'text-ink-2 border border-transparent hover:bg-raised hover:text-ink'}`}>
+                                        {queueRunning > 0
+                                            ? <Loader2 size={16} strokeWidth={1.5} className="spin text-seal" />
+                                            : <ListChecks size={16} strokeWidth={1.5} className={path === '/generations' ? 'text-seal' : 'text-ink-3'} />}
+                                        <span>Generations</span>
+                                        <span className="reg ml-auto text-[12px] leading-4 text-ink-3">{queueCount}</span>
+                                    </Link>
+                                )}
+                            </div>
                         </div>
-                        {group.items.map(item => {
-                            const active = path === item.path
-                            return (
-                                <button key={item.path} onClick={() => router.push(item.path)}
-                                    style={{
-                                        width: '100%', display: 'flex', alignItems: 'center',
-                                        gap: '10px', padding: '10px 12px', marginBottom: '2px',
-                                        borderRadius: '10px', border: 'none', cursor: 'pointer',
-                                        background: active ? 'rgba(99,102,241,0.15)' : 'transparent',
-                                        borderLeft: active ? '3px solid #6366f1' : '3px solid transparent',
-                                        color: active ? '#a5b4fc' : '#94a3b8',
-                                        fontSize: '13px', fontWeight: active ? '600' : '400',
-                                        textAlign: 'left',
-                                    }}>
-                                    <span style={{ fontSize: '15px' }}>{item.icon}</span>
-                                    <span>{item.label}</span>
-                                    {active && <span style={{ marginLeft: 'auto', width: '6px', height: '6px', borderRadius: '50%', background: '#6366f1' }} />}
-                                </button>
-                            )
-                        })}
-                    </div>
-                ))}
-            </nav>
+                    ))}
+                </nav>
 
-            {/* HOME */}
-            <div style={{ padding: '12px', borderTop: '1px solid rgba(99,102,241,0.1)' }}>
-                <button onClick={() => router.push('/')}
-                    style={{
-                        width: '100%', padding: '10px', borderRadius: '10px',
-                        border: '1px solid rgba(99,102,241,0.2)',
-                        background: 'rgba(99,102,241,0.06)',
-                        color: '#a5b4fc', fontSize: '12px', fontWeight: '600', cursor: 'pointer',
-                    }}>
-                    🏠 Home
-                </button>
-            </div>
-        </div>
+                <div className="p-3 border-t border-line">
+                    {email && <div className="px-3 pb-2 text-[12px] leading-4 text-ink-3 truncate" title={email}>{email}</div>}
+                    <button onClick={signOut} className="w-full h-9 px-3 flex items-center gap-2.5 rounded-lg text-[14px] leading-5 text-ink-2 hover:bg-raised hover:text-ink transition-colors duration-150 cursor-pointer">
+                        <LogOut size={16} strokeWidth={1.5} className="text-ink-3" />
+                        <span>Sign out</span>
+                    </button>
+                </div>
+            </aside>
+        </>
     )
-}   
+}

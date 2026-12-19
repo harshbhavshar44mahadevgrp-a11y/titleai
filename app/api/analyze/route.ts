@@ -9,12 +9,55 @@ export const dynamic = 'force-dynamic'
 import { NextRequest, NextResponse } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@supabase/supabase-js'
+import { serverSupabase, quotaError } from '@/lib/supabaseServer'
+import { replyUsd } from '@/lib/costing'
 import {
     type ECRow, type Charge, type LC, runLC, buildLC, applyRelease, parseVerdict, parseJSON,
-    mergeByKey, entryKey, ecRowKey, sortEntries, dateKey, normNo, subjectUnitNo, aboutAnotherUnit, esc, safeHtml,
+    mergeByKey, mergeECRows, entryKey, sortEntries, dateKey, normNo, subjectUnit, aboutAnotherUnit, flagUnknownNondh, parseChecks, esc, safeHtml,
 } from '@/lib/titleLogic'
 
 const AI = new Anthropic()
+
+// ── MODELS ──
+// READ_MODEL reads the page pictures (EC, Revenue Record, deeds). WRITE_MODEL analyses and writes.
+// Both can be changed per environment without a code change (e.g. TITLE_READ_MODEL=claude-opus-5-5).
+const READ_MODEL = process.env.TITLE_READ_MODEL || 'claude-sonnet-5-5'
+const WRITE_MODEL = process.env.TITLE_WRITE_MODEL || 'claude-sonnet-5-5'
+// A request holding any SCANNED page (no text layer) goes to the stronger reader: on faded, rotated
+// Gujarati scans it misreads far fewer names and digits, and only those pages pay its higher price.
+const SCAN_MODEL = process.env.TITLE_SCAN_MODEL || 'claude-opus-5-5'
+// Models before the 5 family take temperature and do no thinking unless asked.
+const LEGACY_MODEL = /claude-3|claude-(sonnet|opus|haiku)-4-[0-6]/
+// Thinking is on by default on the current models and counts toward max_tokens, so every request
+// gets this much room on top of what its reply needs — otherwise a long reply would be cut short.
+const THINK_ROOM = 12000
+type Effort = 'low' | 'medium' | 'high'
+// One place for every model request. `max_tokens` here means "room for the REPLY".
+// `shared`: a block that several requests of one report send IDENTICALLY (the case file). It goes
+// first and is marked for the prompt cache, so the second and later requests pay 5% for it instead
+// of full price. Anything that differs between requests (instructions, the tail) comes after it.
+// `onFirst` fires when the reply starts — from then on the cached block can be read by other requests.
+async function ask(p: { model: string; max_tokens: number; effort?: Effort; room?: number; shared?: string; system?: string; messages: any[]; onFirst?: () => void }): Promise<any> {
+    try {
+        if (LEGACY_MODEL.test(p.model))
+            return await AI.messages.create({ model: p.model, max_tokens: p.max_tokens, temperature: 0, system: [p.shared, p.system].filter(Boolean).join('\n\n') || undefined, messages: p.messages } as any)
+        const system = p.shared
+            ? [{ type: 'text', text: p.shared, cache_control: { type: 'ephemeral' } }, ...(p.system ? [{ type: 'text', text: p.system }] : [])]
+            : p.system
+        // Streamed, because a request with a large max_tokens can outlast a plain HTTP response.
+        // `fallbacks`: if the model's safety filter declines a request, a sibling model answers it
+        // instead of the whole report failing.
+        const stream: any = (AI as any).beta.messages.stream({
+            model: p.model, max_tokens: p.max_tokens + (p.room || THINK_ROOM), output_config: { effort: p.effort || 'medium' },
+            betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
+            system, messages: p.messages,
+        })
+        if (p.onFirst) stream.on('streamEvent', p.onFirst)
+        const m: any = await stream.finalMessage()
+        if (m?.stop_reason === 'refusal') throw new Error('The AI model declined to process this content.')
+        return m
+    } finally { p.onFirst?.() }
+}
 const DB = (process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY)
     ? createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY)
     : null
@@ -125,9 +168,11 @@ const VERDICT_LABEL: Record<string, string> = {
 // ALL established." A subsisting mortgage means encumbrances are NOT established, so a full
 // clear-title certificate is refused HERE, in code — a prompt instruction alone can drift.
 // The same holds when no EC was read at all: the encumbrance position is simply not verified.
-function gateVerdict(v: string, lc: LC, ecRead: boolean): string {
-    if (v === 'CLEAR' && (lc.active.length > 0 || !ecRead)) {
-        console.log('VERDICT GATE: CLEAR downgraded to CLEAR SUBJECT TO — ' + (ecRead ? lc.active.length + ' subsisting charge(s)' : 'no EC read'))
+// Revenue reconciliation is one of the five things §1 requires, so a CLEAR without any Revenue
+// Record read is likewise conditional: the 7/12 / mutation extract must still be produced.
+function gateVerdict(v: string, lc: LC, ecRead: boolean, revRead: boolean): string {
+    if (v === 'CLEAR' && (lc.active.length > 0 || !ecRead || !revRead)) {
+        console.log('VERDICT GATE: CLEAR downgraded to CLEAR SUBJECT TO — ' + (!ecRead ? 'no EC read' : lc.active.length > 0 ? lc.active.length + ' subsisting charge(s)' : 'no Revenue Record read'))
         return 'CLEAR SUBJECT TO'
     }
     return v
@@ -366,9 +411,12 @@ The property can be accepted by the way of SECURITY for the loan/advances grante
 MORTGAGEABILITY (Part VI): classify the property as exactly one of — Mortgageable / Conditionally Mortgageable / Not Mortgageable — and state the lending risk on the two permitted tiers: MODERATE or LOW. Keep the reasoning short and summarised, not exhaustive prose.
 
 ENCUMBRANCE SOURCE RULE: the encumbrance position (which charges are active, which are released) is
-taken ONLY from the EC GROUND TRUTH block. A mortgage/charge note in a revenue-record mutation entry
-or in the 7/12 "Boja" column is corroboration of the EC — never report it as an EC entry and never
-count it as a separate charge. If no EC was produced, say so; do not reconstruct one from other papers.
+taken ONLY from the EC GROUND TRUTH block, which is built solely from the file the user uploaded
+as the Encumbrance Certificate. A mortgage/charge note in a revenue-record mutation entry, the 7/12
+"Boja" column, a deed's recital of a loan, or an EC-format page found inside some other file is NOT
+the EC — it is corroboration at most. Never report it as an EC entry, never count it as a separate
+charge, never quote an E-Application number, search period or EC row from it. If no EC was
+produced, say so; do not reconstruct one from other papers.
 
 THE THREE VERDICTS — choose by these tests, not by tone:
 - CLEAR: ownership and an unbroken chain to the present owner are established by the documents
@@ -396,7 +444,18 @@ OUTPUT FOR THIS CALL: ONLY the ---META--- ... ---END META--- block, every field 
 OUTPUT FOR THIS CALL: do NOT write the META block (it is produced separately). Write the legal
 analysis: ownership and chain continuity, the encumbrance position, revenue reconciliation, every
 defect or gap with the exact document/entry number, and mortgageability. Be complete but compact —
-stay under about 2,500 words so the final line is never cut off.
+stay under about 2,500 words so the final lines are never cut off.
+Then write this block, in exactly this form — one line per check, each saying ESTABLISHED or
+NOT ESTABLISHED and then, after a dash, the one-line reason with the exact document / entry number:
+---CHECKS---
+OWNERSHIP: ESTABLISHED | NOT ESTABLISHED — [is the present owner's own acquisition document produced and valid?]
+CHAIN: ESTABLISHED | NOT ESTABLISHED — [is every ownership transfer down to the present owner supported by a document or a certified entry?]
+ENCUMBRANCE: ESTABLISHED | NOT ESTABLISHED — [taken ONLY from the EC GROUND TRUTH: EC read and no subsisting charge?]
+REVENUE: ESTABLISHED | NOT ESTABLISHED — [was a revenue record read, and does it agree with the deeds?]
+MORTGAGEABILITY: ESTABLISHED | NOT ESTABLISHED — [can a valid mortgage be created: no restriction, permission or adverse order in the way?]
+CONDITIONS:
+- [each thing that must still be done or produced before an unconditional clear title, one per line, with the document it concerns; write "- None" if there is nothing]
+---END CHECKS---
 Then end with EXACTLY ONE final line, in this exact form and with nothing after it:
 FINAL_VERDICT: CLEAR
 or
@@ -576,6 +635,7 @@ Raise an alert (do not stay silent) for any of these that is present on the docu
 - Missing owner in the chain | duplicate owner | ownership overlap | multiple conflicting buyers or sellers
 - Missing sale deed | missing mutation entry | missing EC
 - Survey number conflict | area conflict | boundary conflict | date conflict | property identity mismatch across transfers
+- AREA OF THE SUBJECT UNIT: when two documents give different figures for the unit's carpet / built-up / super built-up area or its undivided land share (e.g. an agreement to sell or allotment letter vs the registered sale deed or its EC / Index-II entry), raise an alert that states EACH figure with the document it comes from, and that the registered conveyance governs the description to be mortgaged and valued
 - Invalid or unregistered transfer | POA-based sale risk | minor-owner sale risk
 - A mutation entry that is Rejected / Cancelled / Disputed / Pending / Uncertified but material to title
 - Builder's name absent from the revenue record (MAJOR OBJECTION) | Builder title defect
@@ -637,7 +697,7 @@ END: after the final recommendation paragraph.`
 // EC PRE-SCREEN PROMPT
 // ================================================================
 const EC_PS = `These pages were tagged by the user as the Encumbrance Certificate (EC). Read the EC table on them.
-FIRST decide whether they really are an EC (a registration-office search report listing registered documents, normally headed with an E-Application / search number and a search period). A revenue record (7/12, 8-A, FERFAR / mutation register), a deed, an order or a permission is NOT an EC — if none of these pages is an EC, output exactly {"is_ec":false,"rows":[]} and nothing else. Never build EC rows out of a document that is not an EC.
+FIRST decide whether they really are an EC (a registration-office search report listing registered documents, normally headed with an E-Application / search number and a search period). A revenue record (7/12, 8-A, FERFAR / mutation register — including its "Boja" / encumbrance column and any mortgage noted in a mutation entry), a deed, an order or a permission is NOT an EC — if none of these pages is an EC, output exactly {"is_ec":false,"rows":[]} and nothing else. Never build EC rows out of a document that is not an EC. If SOME pages are an EC and others are not, take rows ONLY from the EC table pages.
 ${FIDELITY}
 
 EC COLUMN MAPPING — FIXED, EVERY EC FOLLOWS THIS LAYOUT:
@@ -683,12 +743,59 @@ If any page is NOT part of the EC but is itself a Mortgage Release / Reconveyanc
 KEEP THE OUTPUT COMPACT so the JSON is never cut off mid-array:
 - "col2_property": ONLY the identifier (e.g. "Survey No. 210/001" or "Flat No. 401, Block D"). Do
   NOT copy the full property description paragraph.
+- "area": every area figure and undivided land share printed in that row's property cell, each with
+  its label and unit, exactly as printed (e.g. "Carpet 40.90 sq.m; undivided land share 16.54 sq.m").
+  Empty string when the row prints none. Figures only — not the description paragraph.
 - "raw_type": just the type heading as printed, not the whole cell.
 
 Output ONLY JSON:
-{"is_ec":true,"ec_app_number":"","ec_date":"","ec_from":"","ec_to":"","rows":[{"row_number":1,"col1_type":"","raw_type":"","match_conf":"","col2_property":"","col3_aapnar":"","col4_lenar":"","col5_date":"","col6_deed_no":""}],"pre_screen_releases":[{"bank":"","deed_no":"","date":"","source":""}]}`
+{"is_ec":true,"ec_app_number":"","ec_date":"","ec_from":"","ec_to":"","rows":[{"row_number":1,"col1_type":"","raw_type":"","match_conf":"","col2_property":"","area":"","col3_aapnar":"","col4_lenar":"","col5_date":"","col6_deed_no":""}],"pre_screen_releases":[{"bank":"","deed_no":"","date":"","source":""}]}`
 
-const REV_PS = FIDELITY + 'LANGUAGE: Output ONLY English in JSON fields. No Gujarati script anywhere in output.\nTranslate status words: પ્રમાણિત=Certified | મંજૂર=Certified | મંજુર=Certified | નામંજૂર=Rejected | નામંજુર=Rejected | તકરારી=Disputed | કબજાની પ્રમાણિત=Certified | હુકમથી પ્રમાણિત=Certified by Court Order | રદ=Rejected | ચકાસ=Under Revision | બાકી=Pending\nSTATUS CLASSIFICATION — the "s" field must be EXACTLY one of: Certified | Certified by Court Order | Uncertified | Cancelled | Disputed | Pending | Rejected. This drives whether the entry may enter the title narrative, so read the status column carefully for every single entry and never leave it blank when it is visible. If the status genuinely cannot be read, leave "s" as an empty string — do NOT guess "Uncertified".\nTranslate terms: Bin Kheti=Non-Agricultural | Juni Sharat=Old Tenure | Naa Sharat=New Tenure | Vechan=Sale | Hukam=Court Order | Warsi=Inheritance | Bhagat=Partition\nGujarati digits: ૦=0 ૧=1 ૨=2 ૩=3 ૪=4 ૫=5 ૬=6 ૭=7 ૮=8 ૯=9 — convert ALL Gujarati digits to Arabic numerals in dates and numbers.\n\n═══════════════════════════════════════════\nWHAT IS A MUTATION ENTRY — AND WHAT IS NOT (READ FIRST, ABSOLUTE)\n═══════════════════════════════════════════\nA Mutation/FERFAR entry (Nondh) comes ONLY from the Revenue Record "Entry Details" / FERFAR /\nGamnamuna No. 6 register. Each real entry has a NUMERIC Nondh number (e.g. 3710, 4080, 11685),\na date, a change-type (Sale / Order / Inheritance / NA / etc.), a certified/rejected status, and\na narrative. These numeric Nondh entries are the ONLY thing that goes into the "entries" array.\n\nThe following are NOT mutation entries — NEVER put them in the "entries" array, NEVER invent a\nNondh number for them, NEVER give them a text "entry number":\n- AAI / Airport NOC, Height Clearance NOC\n- GUDA / AUDA / development permission, building plan approval\n- RERA registration certificate / Form-C\n- A registered Sale Deed, Mortgage Deed, Release Deed, Declaration Deed BY ITSELF (the DEED is\n  NOT a Nondh; only the FERFAR Nondh that RECORDS that deed is an entry, and its number is the\n  numeric Nondh number, not the deed/document number)\n- Index-2, tax receipts, layout plans, jantri\nIf you cannot find the FERFAR "Entry Details" register with numeric Nondh entries in the images,\nreturn entries:[] and fill only the 7/12 header fields — do NOT manufacture entries from deeds,\nNOCs, permissions or certificates. An empty entries array is CORRECT and far better than fake\nentries built from non-FERFAR documents.\n\nCOUNT DISCIPLINE: The FERFAR "Entry Details" register usually holds MANY numeric Nondh entries\n(commonly 10-25). Do NOT stop after a handful. Read the entire "Entry Details" / Gamnamuna 6\nsection top to bottom and extract EVERY numeric Nondh entry you can see, oldest to newest.\nSCAN WINDOW: cover the LAST 20-30 YEARS of computerized mutation entries. Do not stop at the EC\nsearch period — go back as far as the register shows.\n\n═══════════════════════════════════════════\n\nFind Revenue Records in ALL uploaded images: Village Form 6, 7/12 (Satbara), 8-A, Property Card, Hakk Patrak, Mutation Register, FERFAR Register, Gamnamuma No. 6.\n\n══════════════════════════════════════════\nVILLAGE FORM NO. 7 (7/12 SATBARA) — EXTRACT:\n══════════════════════════════════════════\nFrom Village Form 7 extract these fields:\n- Village name (Mouje), Taluka, District\n- Survey Number / Block Number / Final Plot Number (old AND new if both visible)\n- Total Area in H.Are.SqMt. or Sq.Mtrs.\n- Land Use (Jaminno Upyog): Non-Agricultural / Agricultural\n- Current owner name (Kabjedar/Khatedar column) — translate to English\n- Boja/Encumbrance column — list ALL entry numbers visible\n- Ganot/Tenant column — NIL if blank\n- Any NA Order or Land Use conversion reference visible in the document\n\n══════════════════════════════════════════\nFERFAR / MUTATION REGISTER / GAMNAMUMA NO. 6 — COLUMN STRUCTURE (PER SOP):\n══════════════════════════════════════════\nEach Nondh/Mutation entry in FERFAR has these columns reading left to right:\n\nCOLUMN 1 (Leftmost) = Entry Date + Mutation Entry Number + Status (Certified / Rejected / Hukam)\n  → ALWAYS extract: Mutation Entry Number, Date, Status from this column\n  → NOTE: Skip the very FIRST sub-column of Entry Details if it is only administrative/serial numbering\n  → The actual Date + Number + Status is what you need from Column 1\n\nCOLUMN 2 (Second from left) = Complete Mutation Details (most important column):\n  → Contains: Nature of change (Sale / Court Order / Inheritance / Death / NA Conversion / Partition etc.)\n  → Contains: All party names — sellers, buyers, applicants, respondents\n  → Contains: Deed references (Sale Deed No., Court Order No., Case No.)\n  → Contains: Consideration amounts if sale\n  → Contains: Court name, case number, order date for court order entries\n  → EXTRACT EVERYTHING from Column 2 and reconstruct the full English narrative\n\nCOLUMN 3 (Third from left) = Survey/Block Number:\n  → Include ONLY if the Survey/Block Number relates to the SUBJECT PROPERTY\n  → If a different property, skip this column entirely for that entry\n\nCOLUMN 4 (Last column) = Remarks:\n  → Extract any legally relevant remarks\n\n══════════════════════════════════════════\nCRITICAL RULES:\n══════════════════════════════════════════\n1. Read ALL pages from beginning to end — do NOT stop after first few entries\n2. Extract EVERY entry — Sale, Court Order, Inheritance, Death, NA Conversion, Rejected entries — ALL\n3. REJECTED entries are LEGALLY IMPORTANT — always extract and report them with Status=REJECTED\n4. PARTIAL EXTRACTION IS VALID — if you cannot read some fields, return empty string for that field\n   NEVER return {found:false} unless the document is genuinely not a Revenue Record at all\n5. Date and Number are in Column 1 — search thoroughly, never output empty date if it is visible\n6. For Court Order entries: extract case number, court name, order date, parties, and what was decided\n7. NA Order references: extract the Non-Agricultural order number and date if visible anywhere\n8. Translate all Gujarati party names: અરજદાર=Applicant | સામાવાળા=Respondent | વેચાણ આપનાર=Seller | વેચાણ લેનાર=Buyer\n9. PER-ENTRY COMPLETENESS — MANDATORY, THE MOST IMPORTANT RULE: for EVERY entry object you MUST fill "d" (the entry DATE from Column 1) AND "r" (the FULL narrative from Column 2). An entry that has "e" (a number) but an empty "d" or empty "r" is a FAILED read — go back to that same row, re-read Column 1 for its date + status and Column 2 for its parties + nature + deed/case number, and fill them before you output. Also fill "s" (status), "po" (previous owner/seller/applicant), "no" (new owner/buyer/respondent) and "n" (nature) whenever they are visible in that row. NEVER emit a number-only entry — a list of bare Nondh numbers with no dates or details is exactly what we must avoid. Read the date, status, both parties, the nature, and the deed/case reference for each and every numeric Nondh, one row at a time, top to bottom.\n\nOUTPUT ONLY THIS JSON — no other text before or after:\n{"document_type_found":"FERFAR OR 7-12 OR Property Card OR mixed","village":"","taluka":"","district":"","survey_block_no":"","total_area":"","land_use":"","tenure":"","ownership_column":"","boja_column":"","ganot_column":"","na_order":"","entries":[{"e":"entry_no","d":"date_DD/MM/YYYY","cd":"certification_date_if_different","s":"Certified OR Certified by Court Order OR Uncertified OR Cancelled OR Disputed OR Pending OR Rejected","po":"sellers OR applicants OR previous owner — all names in English","no":"buyers OR respondents OR new owner — all names in English","n":"Sale OR Court Order OR Inheritance OR Death OR NA Conversion OR Partition OR Gift OR Mortgage OR Release","r":"complete narrative in English — all parties, deed/case numbers, amounts, what happened and what was decided","sv":"survey_block_no if related to subject property","sd":"deed number OR court case number and date","rm":"any legal remarks or notes"}]}\nPARTIAL RULE: Return whatever you can read. Empty string for unreadable fields. Never found:false unless no revenue record exists.'
+const REV_PS = FIDELITY + 'LANGUAGE: Output ONLY English in JSON fields. No Gujarati script anywhere in output.\nTranslate status words: પ્રમાણિત=Certified | મંજૂર=Certified | મંજુર=Certified | નામંજૂર=Rejected | નામંજુર=Rejected | તકરારી=Disputed | કબજાની પ્રમાણિત=Certified | હુકમથી પ્રમાણિત=Certified by Court Order | રદ=Rejected | ચકાસ=Under Revision | બાકી=Pending\nSTATUS CLASSIFICATION — the "s" field must be EXACTLY one of: Certified | Certified by Court Order | Uncertified | Cancelled | Disputed | Pending | Rejected. This drives whether the entry may enter the title narrative, so read the status column carefully for every single entry and never leave it blank when it is visible. If the status genuinely cannot be read, leave "s" as an empty string — do NOT guess "Uncertified".\nTranslate terms: Bin Kheti=Non-Agricultural | Juni Sharat=Old Tenure | Naa Sharat=New Tenure | Vechan=Sale | Hukam=Court Order | Warsi=Inheritance | Bhagat=Partition\nGujarati digits: ૦=0 ૧=1 ૨=2 ૩=3 ૪=4 ૫=5 ૬=6 ૭=7 ૮=8 ૯=9 — convert ALL Gujarati digits to Arabic numerals in dates and numbers.\n\n═══════════════════════════════════════════\nWHAT IS A MUTATION ENTRY — AND WHAT IS NOT (READ FIRST, ABSOLUTE)\n═══════════════════════════════════════════\nA Mutation/FERFAR entry (Nondh) comes ONLY from the Revenue Record "Entry Details" / FERFAR /\nGamnamuna No. 6 register. Each real entry has a NUMERIC Nondh number (e.g. 3710, 4080, 11685),\na date, a change-type (Sale / Order / Inheritance / NA / etc.), a certified/rejected status, and\na narrative. These numeric Nondh entries are the ONLY thing that goes into the "entries" array.\n\nThe following are NOT mutation entries — NEVER put them in the "entries" array, NEVER invent a\nNondh number for them, NEVER give them a text "entry number":\n- AAI / Airport NOC, Height Clearance NOC\n- GUDA / AUDA / development permission, building plan approval\n- RERA registration certificate / Form-C\n- A registered Sale Deed, Mortgage Deed, Release Deed, Declaration Deed BY ITSELF (the DEED is\n  NOT a Nondh; only the FERFAR Nondh that RECORDS that deed is an entry, and its number is the\n  numeric Nondh number, not the deed/document number)\n- Index-2, tax receipts, layout plans, jantri\nIf you cannot find the FERFAR "Entry Details" register with numeric Nondh entries in the images,\nreturn entries:[] and fill only the 7/12 header fields — do NOT manufacture entries from deeds,\nNOCs, permissions or certificates. An empty entries array is CORRECT and far better than fake\nentries built from non-FERFAR documents.\n\nCOUNT DISCIPLINE: The FERFAR "Entry Details" register usually holds MANY numeric Nondh entries\n(commonly 10-25). Do NOT stop after a handful. Read the entire "Entry Details" / Gamnamuna 6\nsection top to bottom and extract EVERY numeric Nondh entry you can see, oldest to newest.\nSCAN WINDOW: cover the LAST 20-30 YEARS of computerized mutation entries. Do not stop at the EC\nsearch period — go back as far as the register shows.\n\n═══════════════════════════════════════════\n\nFind Revenue Records in ALL uploaded images: Village Form 6, 7/12 (Satbara), 8-A, Property Card, Hakk Patrak, Mutation Register, FERFAR Register, Gamnamuma No. 6.\n\n══════════════════════════════════════════\nVILLAGE FORM NO. 7 (7/12 SATBARA) — EXTRACT:\n══════════════════════════════════════════\nFrom Village Form 7 extract these fields:\n- Village name (Mouje), Taluka, District\n- Survey Number / Block Number / Final Plot Number (old AND new if both visible)\n- Total Area in H.Are.SqMt. or Sq.Mtrs.\n- Land Use (Jaminno Upyog): Non-Agricultural / Agricultural\n- Current owner name (Kabjedar/Khatedar column) — translate to English\n- Boja/Encumbrance column — list ALL entry numbers visible\n- Ganot/Tenant column — NIL if blank\n- Any NA Order or Land Use conversion reference visible in the document\n- "record_date": the date the extract / print-out was generated, or its "as on" date, exactly as printed\n- "other_notes": EVERYTHING ELSE on the 7/12, 8-A or AnyRoR print-out that bears on title and has no field of its own, each item with its number, date and status exactly as printed: pending or disposed cases of any kind (court, revenue, stamp duty / Stamp Duty Valuation), stay / status-quo notes, attachments, acquisition or reservation notes, "under dispute" marks. Do not summarise away a case number. Empty string when there is none.\n\n══════════════════════════════════════════\nFERFAR / MUTATION REGISTER / GAMNAMUMA NO. 6 — COLUMN STRUCTURE (PER SOP):\n══════════════════════════════════════════\nEach Nondh/Mutation entry in FERFAR has these columns reading left to right:\n\nCOLUMN 1 (Leftmost) = Entry Date + Mutation Entry Number + Status (Certified / Rejected / Hukam)\n  → ALWAYS extract: Mutation Entry Number, Date, Status from this column\n  → NOTE: Skip the very FIRST sub-column of Entry Details if it is only administrative/serial numbering\n  → The actual Date + Number + Status is what you need from Column 1\n\nCOLUMN 2 (Second from left) = Complete Mutation Details (most important column):\n  → Contains: Nature of change (Sale / Court Order / Inheritance / Death / NA Conversion / Partition etc.)\n  → Contains: All party names — sellers, buyers, applicants, respondents\n  → Contains: Deed references (Sale Deed No., Court Order No., Case No.)\n  → Contains: Consideration amounts if sale\n  → Contains: Court name, case number, order date for court order entries\n  → EXTRACT EVERYTHING from Column 2 and reconstruct the full English narrative\n\nCOLUMN 3 (Third from left) = Survey/Block Number:\n  → Include ONLY if the Survey/Block Number relates to the SUBJECT PROPERTY\n  → If a different property, skip this column entirely for that entry\n\nCOLUMN 4 (Last column) = Remarks:\n  → Extract any legally relevant remarks\n\n══════════════════════════════════════════\nCRITICAL RULES:\n══════════════════════════════════════════\n1. Read ALL pages from beginning to end — do NOT stop after first few entries\n2. Extract EVERY entry — Sale, Court Order, Inheritance, Death, NA Conversion, Rejected entries — ALL\n3. REJECTED entries are LEGALLY IMPORTANT — always extract and report them with Status=REJECTED\n4. PARTIAL EXTRACTION IS VALID — if you cannot read some fields, return empty string for that field\n   NEVER return {found:false} unless the document is genuinely not a Revenue Record at all\n5. Date and Number are in Column 1 — search thoroughly, never output empty date if it is visible\n6. For Court Order entries: extract case number, court name, order date, parties, and what was decided\n7. NA Order references: extract the Non-Agricultural order number and date if visible anywhere\n8. Translate all Gujarati party names: અરજદાર=Applicant | સામાવાળા=Respondent | વેચાણ આપનાર=Seller | વેચાણ લેનાર=Buyer\n9. PER-ENTRY COMPLETENESS — MANDATORY, THE MOST IMPORTANT RULE: for EVERY entry object you MUST fill "d" (the entry DATE from Column 1) AND "r" (the FULL narrative from Column 2). An entry that has "e" (a number) but an empty "d" or empty "r" is a FAILED read — go back to that same row, re-read Column 1 for its date + status and Column 2 for its parties + nature + deed/case number, and fill them before you output. Also fill "s" (status), "po" (previous owner/seller/applicant), "no" (new owner/buyer/respondent) and "n" (nature) whenever they are visible in that row. NEVER emit a number-only entry — a list of bare Nondh numbers with no dates or details is exactly what we must avoid. Read the date, status, both parties, the nature, and the deed/case reference for each and every numeric Nondh, one row at a time, top to bottom.\n\nOUTPUT ONLY THIS JSON — no other text before or after:\n{"document_type_found":"FERFAR OR 7-12 OR Property Card OR mixed","village":"","taluka":"","district":"","survey_block_no":"","total_area":"","land_use":"","tenure":"","ownership_column":"","boja_column":"","ganot_column":"","na_order":"","record_date":"","other_notes":"","entries":[{"e":"entry_no","d":"date_DD/MM/YYYY","cd":"certification_date_if_different","s":"Certified OR Certified by Court Order OR Uncertified OR Cancelled OR Disputed OR Pending OR Rejected","po":"sellers OR applicants OR previous owner — all names in English","no":"buyers OR respondents OR new owner — all names in English","n":"Sale OR Court Order OR Inheritance OR Death OR NA Conversion OR Partition OR Gift OR Mortgage OR Release","r":"complete narrative in English — all parties, deed/case numbers, amounts, what happened and what was decided","sv":"survey_block_no if related to subject property","sd":"deed number OR court case number and date","rm":"any legal remarks or notes"}]}\nPARTIAL RULE: Return whatever you can read. Empty string for unreadable fields. Never found:false unless no revenue record exists.'
+
+// ================================================================
+// DEED READER — every file that is not the EC or a tagged Revenue Record
+// ================================================================
+// Each file is read in its OWN requests, a few pages at a time, at full resolution, so every page
+// of every deed is read however many files were uploaded. (They used to share one request, which
+// held only the first 2-3 pages of each deed at reduced quality — so boundaries, schedules and
+// addresses on later pages were never read.) The report writers never see the pages, so this
+// transcription is the only source for everything in the deeds.
+const DEED_PS = `You are reading part of ONE uploaded file for a Gujarat property title-search report. Transcribe the title-relevant facts on THESE pages. A later stage writes the report from your text alone and never sees the pages: anything you leave out is lost, and anything you get wrong goes into a report a bank relies on.
+${FIDELITY}
+LANGUAGE: English only. Transliterate Gujarati names letter-faithfully; translate Gujarati terms (Bin Kheti = Non-Agricultural, Juni Sharat = Old Tenure, Navi Sharat = New Tenure, Vechan = Sale, Khunt Charne Vigat = boundaries). No Gujarati script in your output.
+
+OUTPUT — plain text, no preamble, no commentary:
+1. For each instrument that appears on these pages, one header line:
+   DOCUMENT: <title as printed> | Type: <canonical type from the list below, or "NOT IDENTIFIABLE"> | Date: DD.MM.YYYY | No.: <registration / order / certificate number, or "not stated"> | SRO/Authority: <name, or "not stated"> | Parties: <executant(s)> -> <claimant(s)> | Property: <unit / survey identifier>
+   If these pages are the middle or end of an instrument whose first page is not among them, write instead: CONTINUATION OF: <what it is, as far as these pages show>
+2. Under each header, "FACTS:" then one line per fact, each starting with its page number, e.g. "[p3] ...":
+   - every party's FULL name exactly as printed, with role (vendor/seller, purchaser, confirming party, power-of-attorney holder, partner, director) and constitution where stated, and the FULL residential address where stated
+   - the property: unit no., floor, block/wing, scheme name, every area figure WITH its unit (carpet, built-up, balcony, wash, undivided land share), Final Plot No., T.P. Scheme No., Survey / Block / City Survey No. (old and new), Mouje, Taluka, District
+   - ALL FOUR BOUNDARIES (East, West, North, South) exactly as written — look in the schedule, the annexure and "Khunt Charne Vigat"
+   - recitals of earlier title: earlier owners, earlier deeds (type, Sr. No., date, SRO), mutation entry (Nondh) numbers cited, inheritance, partition, NA / Collector orders, T.P. allotment, development permission, RERA, BU / occupancy, NOCs — with every number and date
+   - registration endorsements: Sr. No. / Document No., date of registration, SRO
+   - mortgages, loans, lender names, release / reconveyance / no-dues, court cases, stays, attachments, acquisition, conditions or restrictions on transfer
+   - a field you cannot read: "[pN] <field> not legible" — never guess a digit or a letter
+3. Last line, always: REVENUE_RECORD_PAGES: <comma-separated page numbers that carry a 7/12, Village Form 6/7/8-A, FERFAR / mutation register, Hakk Patrak or Property Card> or "none"
+
+Canonical document types: ${TAXONOMY}
+Where two types remain equally plausible, use the broader one and add "(type uncertain — manual review)".
+
+SPECIAL PAGES:
+- REVENUE RECORD pages (7/12, FERFAR, mutation register, Hakk Patrak, Property Card): a dedicated reader handles them. Give them one header line (DOCUMENT: Revenue Record ... | Property: <survey no.>), list them in REVENUE_RECORD_PAGES, and do not transcribe their mutation entries here.
+- ENCUMBRANCE CERTIFICATE or registration-office search report pages: the EC is taken ONLY from the file the user uploaded as the EC. Do not transcribe their rows and report no encumbrance from them. Write exactly one line: "EC-format page(s) [pN] in this file — NOT USED: the Encumbrance Certificate is taken only from the file uploaded as EC."
+- Stamp-paper / e-stamp pages: record the stamp certificate number and amount only. The stamp purchaser is NOT a party to the deed and NOT the applicant.
+- Blank pages, photographs, thumb impressions, index pages with nothing title-relevant: skip.
+Write only what is on these pages. The lists above are what to LOOK FOR, not what exists: never write a line for something that is not on these pages, and never write "not found" for something absent.`
+
+// A tagged Mortgage Release / Reconveyance deed or lender's No-Dues letter, read on its own (it is no
+// longer bundled into the EC requests, so its pages can never be mistaken for EC rows).
+const RELEASE_PS = FIDELITY + `
+These pages were uploaded as a Mortgage Release / Reconveyance deed or a lender's No-Dues / release letter.
+Output ONLY JSON: {"releases":[{"bank":"","deed_no":"","date":"","source":""}]}
+One object per release document on these pages: bank = the lender releasing the charge, by its standard English name; deed_no = the release deed's registration number (or the letter's reference number); date = its date as DD/MM/YYYY; source = the document's title as printed.
+If these pages are not a mortgage release or no-dues document, output {"releases":[]}. Never invent a number or a date — leave the field empty if it is not legible.`
 
 // ── REQUEST GUARD ──────────────────────────────────────────────────────────────────────
 // This route spends paid model calls and has no login in front of it, so it at least refuses
@@ -697,7 +804,7 @@ const REV_PS = FIDELITY + 'LANGUAGE: Output ONLY English in JSON fields. No Guja
 // casual credit-drain, not a determined one — the real fix is a Vercel Firewall rate-limit rule
 // on /api/analyze, or putting login back in front of the tool.
 const HITS = new Map<string, { n: number; t: number }>()
-const RATE_MAX = 150, RATE_WINDOW_MS = 10 * 60 * 1000   // one report = 1 main call + up to ~14 scan chunks
+const RATE_MAX = 400, RATE_WINDOW_MS = 10 * 60 * 1000   // one report = 1 main call + one scan request per ~5 pages of every file
 const IMG_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
 const MAX_PAGES = 60
 
@@ -718,10 +825,31 @@ function guard(req: NextRequest): { status: number; error: string } | null {
 
 // Chunks after the first hold the LATER pages of a document: no title, no header, and possibly an
 // item that began on the previous page.
-const CONTINUATION_NOTE = '\n\nNOTE: these pages are a CONTINUATION of a document whose earlier pages were read separately. They may carry no heading, no E-Application number and no village header — that is expected, and they ARE part of the same document (for an EC: is_ec is true). Read every row/entry on them. If the first row/entry on the first page is the tail of one that began on the previous page, still output what is visible of it.'
+const CONTINUATION_NOTE = '\n\nNOTE: these pages are a CONTINUATION of a document whose earlier pages were read separately. They may carry no heading and no village header — that is expected. Read every row/entry on them. If the first row/entry on the first page is the tail of one that began on the previous page, still output what is visible of it.'
+// An EC continuation carries no E-Application header, so it must not be rejected for that — but a
+// page that is plainly something else (a 7/12, a deed) must not be read as EC rows just because it
+// sits after an EC in the same file.
+const EC_CONTINUATION_NOTE = '\n\nNOTE: these pages are a CONTINUATION of an Encumbrance Certificate whose first pages were read separately. They may carry no heading and no E-Application number — that is expected: if they show rows of the EC table, is_ec is true; read every row. If they are plainly NOT EC table pages (a 7/12 / FERFAR / mutation register, a deed, an order, a letter), set is_ec to false and rows to []. If the first row on the first page is the tail of one that began on the previous page, still output what is visible of it.'
 
 const str = (v: any, max = 300) => String(v == null ? '' : v).slice(0, max)
 const toBlock = (img: any) => ({ type: 'image', source: { type: 'base64', media_type: img.mediaType, data: img.data } })
+// A digitally generated PDF (AnyRoR print-out, e-EC, typed report) carries its exact characters. The
+// browser sends them with each page; here each picture is followed by its page's text layer, so
+// numbers and dates are taken from the file itself and not re-read off a picture of it.
+const LAYER_MAX = 16000
+const layerOf = (img: any): string => typeof img?.text === 'string' ? img.text.slice(0, LAYER_MAX).trim() : ''
+const pageBlocks = (imgs: any[]): any[] => imgs.flatMap((img, i) => {
+    const t = layerOf(img)
+    return t ? [toBlock(img), { type: 'text', text: '[TEXT LAYER of page picture ' + (i + 1) + ' of ' + imgs.length + ' — the characters stored in the PDF for the picture just above]\n' + t + '\n[END OF TEXT LAYER]' }] : [toBlock(img)]
+})
+const LAYER_TXT = 'TEXT LAYER — READ THIS FIRST: some page pictures are followed by a "[TEXT LAYER ...]" block. That is the text stored inside the PDF for that page. Where it reads as sensible text it is EXACT: take every number, date, amount, deed / entry / case number, survey / block number and Latin-script name spelling from the text layer, character for character, and use the picture for layout — which column a value sits in, which row it belongs to — and for stamps, signatures and handwriting. In Gujarati text layers, convert Gujarati digits to 0-9; the letter "પ" inside a number stands for the digit 5 (પ૧પ = 515, ૩પપ૧ = 3551); a number may be split across two lines where its table cell wraps. If a digit in the picture looks different from a clean text layer, the text layer is right. Government PDFs often store their Gujarati in a private font, so PARTS of a text layer can be gibberish (meaningless Arabic-looking or Latin characters) while its digits and English words are fine: skip the gibberish parts and read those from the picture, keep the legible parts.\n\n'
+const SCAN_TXT = 'SCANNED PAGES: a page picture with no "[TEXT LAYER ...]" block after it is a scan. Read it from the picture alone, slowly, digit by digit and name by name. Scans are often faded, stamped over, or ROTATED (sideways or upside down) — turn the page in your mind and read it in its own orientation; do not skip a rotated page. The same name, number or scheme usually appears several times in a deed: where one occurrence is unclear, read it against the clearer ones and report ONE consistent reading. Where a name, firm name or digit is genuinely unclear, write your best reading followed by "(?)" — never a confident guess, and never two different spellings of the same party without saying they are the same party read twice.\n\n'
+const layerNote = (imgs: any[]): string => (imgs.some(i => layerOf(i)) ? LAYER_TXT : '') + (imgs.some(i => !layerOf(i)) ? SCAN_TXT : '')
+const readerFor = (imgs: any[]): string => imgs.some(i => !layerOf(i)) ? SCAN_MODEL : READ_MODEL
+// Pages that carry their own text are copied, not deciphered: little thinking is needed (and thinking
+// is billed as output, the expensive side). A scan keeps the fuller effort.
+const SCAN_EFFORT: Effort = process.env.TITLE_SCAN_EFFORT === 'low' ? 'low' : 'medium'
+const effortFor = (imgs: any[]): Effort => imgs.some(i => !layerOf(i)) ? SCAN_EFFORT : 'low'
 // Text of a reply. A reply that hit max_tokens is cut off mid-sentence — say so in the log, since
 // a silently truncated reply is how sections, rows and the verdict used to go missing.
 const textOf = (m: any, label: string): string => {
@@ -729,6 +857,17 @@ const textOf = (m: any, label: string): string => {
     const b = (m?.content || []).find((x: any) => x.type === 'text')
     return b ? b.text : ''
 }
+
+
+// How documents are compared. Given to the analysis and to every writer, because each of them can
+// turn a misreading or an unlike-for-unlike comparison into a false alert.
+const COMPARE_RULES = `=== HOW TO COMPARE THE DOCUMENTS (applies to every part of the report) ===
+1. SOURCE OF EACH FILE. Each file's transcription begins with a SOURCE line. "DIGITAL" = the exact characters stored in the file. "SCANNED" = read off pictures of pages that are often Gujarati, faded or rotated: in such a file the spelling of a person's or firm's name, a scheme name, and individual digits MAY HAVE BEEN MISREAD by the reader. The EC and the Revenue Record data are registry data.
+2. A SCANNED READING THAT DIFFERS IS PRESUMED A MISREADING, NOT A DEFECT. Where a SCANNED file's reading of a name, firm, scheme, T.P. / plot / survey number or figure differs from the EC, the Revenue Record or a DIGITAL document speaking of the same deed, party or property — and the other identifiers agree (deed number, date, PAN, flat number, the other parties) — it is the same thing imperfectly read. Use the EC / digital value throughout the report. Do NOT call it a discrepancy, an inconsistency, a different party, an identity mismatch or a break in the chain, and do not quote the garbled variant. The same holds for two spellings of one party inside a single SCANNED file: never describe a scanned document as internally inconsistent on that ground. If the point matters to title, add at most ONE alert of LOW severity that the scanned copy is partly illegible and the names and figures in it are to be verified from the original. Readings marked "(?)" are uncertain and are treated the same way.
+3. COMPARE LIKE WITH LIKE. A mutation entry carries three different dates: the date of the entry, the date it was certified, and the date of the deed or order it records. When another document states an "entry date", compare it ONLY with the entry date; compare deed dates with deed dates and order dates with order dates.
+4. FIGURES BELONG TO THE UNIT NAMED. An area or consideration printed in an EC row or a mutation entry belongs to the unit THAT row or entry names. A row, entry or deed about another unit is not evidence about the subject unit; two flats with identical figures are ordinarily the same flat type.
+5. REVENUE PROCEEDINGS. RTS appeals and revisions before the Deputy Collector, Collector or SSRD, and writ petitions arising from them, concern mutation entries. Report each accurately with its latest outcome shown on the record, and call for the papers needed to trace it. Do not invoke lis pendens or Section 52 of the Transfer of Property Act unless a suit or proceeding in which the right to the property itself is directly in question is shown to be pending. Where the subject or the outcome of a pending petition is not shown, say exactly that and call for the petition papers and present status. An order that the record shows was set aside, or was never given effect, is not reported as a subsisting defect. Severity follows what the documents actually show.
+`
 
 // ================================================================
 // MAIN API HANDLER
@@ -738,7 +877,43 @@ export async function POST(req: NextRequest) {
         const blocked = guard(req)
         if (blocked) return NextResponse.json({ success: false, error: blocked.error }, { status: blocked.status })
 
+        // ── ACCOUNT CHECK — every request, before anything is spent ──
+        // The caller must be signed in (session verified with the auth server, not just read from
+        // the cookie). Each report is a "run" created by mode 'start'; every later scan/report
+        // request must name the caller's own open run. The database decides admin vs. free-user
+        // quota (supabase/migrations/20261219000000_auth_usage.sql), so the browser cannot skip it.
+        const sb = await serverSupabase()
+        const { data: { user } } = await sb.auth.getUser()
+        if (!user) return NextResponse.json({ success: false, error: 'Please sign in to generate a report.', needsLogin: true }, { status: 401 })
+
         const body = await req.json()
+        // AI tokens spent by THIS request. Scan requests hand theirs back to the browser, which adds
+        // them up and returns the total with the final request, so each report's cost is on record.
+        const usage = { input: 0, output: 0, calls: 0, cached: 0, usd: 0 }
+        const T = (m: any, label: string): string => {
+            if (m?.usage) {
+                const u = m.usage, read = u.cache_read_input_tokens || 0, write = u.cache_creation_input_tokens || 0
+                usage.input += (u.input_tokens || 0) + read + write; usage.output += u.output_tokens || 0; usage.cached += read; usage.calls++
+                usage.usd += replyUsd(m.model || '', u)      // priced per reply, at the rate of the model that answered
+                console.log('TOKENS ' + label + ' [' + (m.model || '') + ']: in=' + (u.input_tokens || 0) + ' cache_read=' + read + ' cache_write=' + write + ' out=' + (u.output_tokens || 0))
+            }
+            return textOf(m, label)
+        }
+        if (body.mode === 'start') {
+            // reportId = re-generate an existing report of the caller's (free; the database checks ownership).
+            const startFor = typeof body.reportId === 'string' && /^[0-9a-f-]{36}$/i.test(body.reportId) ? body.reportId : null
+            const { data: runId, error } = await sb.rpc('start_report_run', startFor ? { p_report: startFor } : {})
+            if (error) { const q = quotaError(error); return NextResponse.json({ success: false, error: q.error, needsPlan: !!q.needsPlan }, { status: q.status }) }
+            console.log('RUN started: ' + runId + ' user=' + user.id)
+            return NextResponse.json({ success: true, runId })
+        }
+        const runId = typeof body.runId === 'string' ? body.runId : ''
+        if (!runId) return NextResponse.json({ success: false, error: 'Missing report run. Please click Generate again.' }, { status: 400 })
+        {
+            const { error } = await sb.rpc('use_report_run', { p_run: runId, p_close: (body.mode || 'full') === 'full' })
+            if (error) { const q = quotaError(error); return NextResponse.json({ success: false, error: q.error, needsPlan: !!q.needsPlan }, { status: q.status }) }
+        }
+
         const images: any[] = Array.isArray(body.images) ? body.images : []
         const caseType = str(body.caseType || 'lap', 40), appId = str(body.appId || 'AUTO', 60)
         const bankName = str(body.bankName || 'Bank'), loanType = str(body.loanType || 'Loan Against Property', 80)
@@ -746,7 +921,8 @@ export async function POST(req: NextRequest) {
         const propertyAddress = str(body.propertyAddress, 1500)
         const boundaryEast = str(body.boundaryEast), boundaryWest = str(body.boundaryWest)
         const boundaryNorth = str(body.boundaryNorth), boundarySouth = str(body.boundarySouth)
-        const userId = body.userId || null
+        // The signed-in user, as verified above — never an id sent by the browser.
+        const userId = user.id
         // revData / ecData: the Revenue Record and the EC as already read by the dedicated scan
         // requests below. When present the main pipeline uses them and does not re-scan, so
         // neither document has to share the 4.5MB request body with everything else.
@@ -756,7 +932,14 @@ export async function POST(req: NextRequest) {
         // 'revenue-scan' / 'ec-scan' = read ONLY these pages and return the structured data.
         const mode = body.mode || 'full'
 
-        if (images.length === 0 && !(mode === 'full' && (providedRevData || providedEcData)))
+        // deedFacts: every non-EC, non-Revenue file already transcribed by the 'deed-scan' requests.
+        const providedDeedFacts = typeof body.deedFacts === 'string' ? body.deedFacts : ''
+        // releases: tagged release deeds already read by the 'release-scan' requests.
+        const providedReleases: any[] = Array.isArray(body.releases) ? body.releases.slice(0, 50) : []
+        // 'untagged' = the Revenue Record data came from revenue pages found inside other files.
+        const revSource = body.revSource === 'untagged' ? 'untagged' : 'tagged'
+
+        if (images.length === 0 && !(mode === 'full' && (providedRevData || providedEcData || providedDeedFacts)))
             return NextResponse.json({ success: false, error: 'No documents uploaded. Please upload EC and property documents.' }, { status: 400 })
         if (images.length > MAX_PAGES)
             return NextResponse.json({ success: false, error: 'Too many pages in one request (maximum ' + MAX_PAGES + ').' }, { status: 400 })
@@ -768,15 +951,52 @@ export async function POST(req: NextRequest) {
         // small overlapping page-chunks, so every page is read at full quality however many other
         // documents were uploaded. temperature:0 — this is reading, not writing; the same page
         // must read the same way every time.
+        if (mode === 'deed-scan') {
+            try {
+                const fileName = str(body.fileName, 200) || 'Unnamed upload'
+                // The document type the user chose for this file. It is a strong hint, not a fact: the
+                // reader still reports what the pages show, and says so when they disagree.
+                const docKind = str(body.docKind, 60)
+                const from = Math.max(1, Number(body.pageFrom) || 1), to = Math.max(from, Number(body.pageTo) || from + images.length - 1)
+                const total = Math.max(to, Number(body.totalPages) || to)
+                const head = 'FILE: "' + fileName + '" — the ' + images.length + ' image(s) below are pages ' + from + (to > from ? ' to ' + to : '') + ' of ' + total + ', in page order. Use these page numbers in your [pN] tags.\n' +
+                    (docKind ? 'The user uploaded this file as: "' + docKind + '". Read it expecting that kind of document. If the pages are plainly a different kind of document, record what they actually are and add the line: "NOTE: uploaded as ' + docKind + ', but the pages show <what it is>".\n' : '') + '\n'
+                const rs = await ask({ model: readerFor(images), effort: effortFor(images), max_tokens: 8000, messages: [{ role: 'user', content: [...pageBlocks(images), { type: 'text', text: head + layerNote(images) + DEED_PS }] }] })
+                const text = T(rs, 'deed-scan ' + fileName + ' p' + from + '-' + to)
+                const m = text.match(/REVENUE_RECORD_PAGES:\s*([^\n]*)/i)
+                const revenuePages = m ? [...new Set((m[1].match(/\d+/g) || []).map(Number))].filter(n => n >= from && n <= to) : []
+                const deedFacts = text.replace(/^.*REVENUE_RECORD_PAGES:.*$/gim, '').trim()
+                // truncated: the frontend re-reads these pages in smaller batches rather than lose the tail.
+                const truncated = (rs as any)?.stop_reason === 'max_tokens'
+                console.log('deed-scan ' + fileName + ' p' + from + '-' + to + ': chars=' + deedFacts.length + ' revenuePages=' + revenuePages.join(',') + (truncated ? ' TRUNCATED' : ''))
+                return NextResponse.json({ success: true, deedFacts, revenuePages, truncated, usage })
+            } catch (e: any) {
+                console.log('deed-scan err:', e?.message || e)
+                return NextResponse.json({ success: false, error: e?.message || 'scan failed' }, { status: 200 })
+            }
+        }
+        if (mode === 'release-scan') {
+            try {
+                const rs = await ask({ model: readerFor(images), effort: effortFor(images), max_tokens: 2000, messages: [{ role: 'user', content: [...pageBlocks(images), { type: 'text', text: layerNote(images) + RELEASE_PS }] }] })
+                const parsed = parseJSON(T(rs, 'release-scan'))
+                if (!parsed) return NextResponse.json({ success: false, error: 'release deed could not be read' }, { status: 200 })
+                const releases = (Array.isArray(parsed.releases) ? parsed.releases : []).filter((x: any) => x && x.bank)
+                console.log('release-scan: pages=' + images.length + ' releases=' + releases.length)
+                return NextResponse.json({ success: true, releases, usage })
+            } catch (e: any) {
+                console.log('release-scan err:', e?.message || e)
+                return NextResponse.json({ success: false, error: e?.message || 'scan failed' }, { status: 200 })
+            }
+        }
         if (mode === 'revenue-scan' || mode === 'ec-scan') {
             const isRev = mode === 'revenue-scan'
             try {
-                const rs = await AI.messages.create({ model: 'claude-sonnet-4-6', max_tokens: 8000, temperature: 0, messages: [{ role: 'user', content: [...images.map(toBlock), { type: 'text', text: (isRev ? REV_PS : EC_PS) + (body.continuation ? CONTINUATION_NOTE : '') }] }] } as any)
+                const rs = await ask({ model: readerFor(images), effort: effortFor(images), max_tokens: 8000, messages: [{ role: 'user', content: [...pageBlocks(images), { type: 'text', text: layerNote(images) + (isRev ? REV_PS : EC_PS) + (body.continuation ? (isRev ? CONTINUATION_NOTE : EC_CONTINUATION_NOTE) : '') }] }] })
                 // parseJSON keeps the complete items of a reply that was cut off at max_tokens.
-                const parsed = parseJSON(textOf(rs, mode))
+                const parsed = parseJSON(T(rs, mode))
                 const items = parsed ? (isRev ? (parsed.mutation_entries || parsed.entries) : parsed.rows) || [] : []
                 console.log(mode + ' chunk: pages=' + images.length + ' items=' + items.length + (parsed ? '' : ' (unreadable reply)'))
-                return NextResponse.json(isRev ? { success: true, revData: parsed } : { success: true, ecData: parsed })
+                return NextResponse.json(isRev ? { success: true, revData: parsed, usage } : { success: true, ecData: parsed, usage })
             } catch (e: any) {
                 console.log(mode + ' err:', e?.message || e)
                 return NextResponse.json({ success: false, error: e?.message || 'scan failed' }, { status: 200 })
@@ -801,8 +1021,9 @@ export async function POST(req: NextRequest) {
         const ecImgs: any[] = images.filter((img: any) => img.docType === 'ec').map(toBlock)
         const relImgs: any[] = images.filter((img: any) => img.docType === 'release').map(toBlock)
         const revImgs: any[] = images.filter((img: any) => img.docType === 'revenue').map(toBlock)
-        // The EC reader's input: EC-tagged pages (plus any tagged release deed) and nothing else.
-        const psImgs: any[] = ecImgs.length > 0 ? [...ecImgs, ...relImgs] : []
+        // The EC reader's input: EC-tagged pages and nothing else — not even a tagged release deed,
+        // whose rows would otherwise be read as EC rows.
+        const psImgs: any[] = ecImgs
         console.log('Images: all=' + allImgs.length + ' EC-tagged=' + ecImgs.length + ' Release-tagged=' + relImgs.length + ' Revenue-tagged=' + revImgs.length)
 
         // ── UPLOADED-FILE INVENTORY — the only hard ground truth for "what was produced" ──
@@ -816,17 +1037,17 @@ export async function POST(req: NextRequest) {
             // requests and are NOT among this request's images, so without it they vanished from
             // the inventory — and from Part III.
             const listed: any[] = docList.length > 0
-                ? docList.map((d: any) => ({ name: str(d?.name, 200), docType: str(d?.docType, 20), n: Math.max(1, Number(d?.pages) || 1) }))
+                ? docList.map((d: any) => ({ name: str(d?.name, 200), docType: str(d?.docType, 60), n: Math.max(1, Number(d?.pages) || 1) }))
                 : images.map((img: any) => ({ name: img.name, docType: img.docType, n: 1 }))
             for (const img of listed) {
                 const base = String(img.name || 'Unnamed upload').replace(/_p\d+$/i, '').trim() || 'Unnamed upload'
                 const e = m.get(base) || { pages: 0, tags: new Set<string>() }
                 e.pages += img.n
-                if (img.docType && img.docType !== 'auto') e.tags.add(img.docType)
+                if (img.docType && img.docType !== 'auto') e.tags.add(img.docType)   // the type the user chose for the file
                 m.set(base, e)
             }
             const lines = [...m.entries()].map(([n, e], i) =>
-                '  ' + (i + 1) + '. ' + n + (e.tags.size ? ' [tagged: ' + [...e.tags].join(', ') + ']' : '') + ' — ' + e.pages + ' page' + (e.pages > 1 ? 's' : ''))
+                '  ' + (i + 1) + '. ' + n + (e.tags.size ? ' [uploaded as: ' + [...e.tags].join(', ') + ']' : '') + ' — ' + e.pages + ' page' + (e.pages > 1 ? 's' : ''))
             return [
                 '=== FILES ACTUALLY PRODUCED FOR SCRUTINY — ' + m.size + ' FILE(S). THIS LIST IS COMPLETE AND CLOSED ===',
                 ...lines,
@@ -861,7 +1082,7 @@ export async function POST(req: NextRequest) {
             if (p.is_ec === false) { ecState = 'not-ec'; console.log('EC: tagged pages are not an Encumbrance Certificate'); return }
             // De-duplicate rows read twice in overlapping chunks, then renumber: the lifecycle
             // engine and the EC table identify a row by row_number.
-            ecRows = mergeByKey((Array.isArray(p.rows) ? p.rows : []).filter(Boolean), ecRowKey).map((r: any, i: number) => ({ ...r, row_number: i + 1 }))
+            ecRows = mergeECRows((Array.isArray(p.rows) ? p.rows : []).filter(Boolean)).map((r: any, i: number) => ({ ...r, row_number: i + 1 }))
             lc = runLC(ecRows)
             ecMetas = mergeByKey((Array.isArray(p.metas) ? p.metas : [p]).filter((m: any) => m && m.ec_app_number), (m: any) => String(m.ec_app_number))
                 .map((m: any) => ({ ec_app_number: String(m.ec_app_number), ec_date: m.ec_date || '', ec_from: m.ec_from || '', ec_to: m.ec_to || '' }))
@@ -874,16 +1095,19 @@ export async function POST(req: NextRequest) {
         // the deeds. No EC tag now means no EC — the report says so instead of inventing one.
         const ecPrescreen: Promise<any> = providedEcData ? Promise.resolve(takeEC(providedEcData))
             : psImgs.length === 0 ? Promise.resolve()
-                : AI.messages.create({ model: 'claude-sonnet-4-6', max_tokens: 8000, temperature: 0, messages: [{ role: 'user', content: [...psImgs, { type: 'text', text: EC_PS }] }] })
-                    .then(ps => takeEC(parseJSON(textOf(ps, 'EC scan'))))
+                : ask({ model: READ_MODEL, max_tokens: 8000, messages: [{ role: 'user', content: [...psImgs, { type: 'text', text: EC_PS }] }] })
+                    .then(ps => takeEC(parseJSON(T(ps, 'EC scan'))))
                     .catch(e => { ecState = 'error'; console.log('EC scan err:', e?.message || e) })
 
         // A revenue scan "counts" only if it carries a real signal — a document type, a location
         // field, a survey no, or at least one mutation entry. An empty object is "not found".
+        // Revenue data from pages found inside OTHER files must show real register content (entries or
+        // an ownership column): a village or survey number alone also appears in every deed.
         const takeRev = (r: any, source: string) => {
             const ents = (r && (r.mutation_entries || r.entries)) || []
-            const hasSignal = !!r && r.found !== false && (ents.length > 0 ||
-                !!(r.document_type_found || r.village || r.taluka || r.district || r.survey_block_no || r.ownership_column))
+            const strict = source === 'dedicated scan' && revSource === 'untagged'
+            const hasSignal = !!r && r.found !== false && (ents.length > 0 || (strict ? !!r.ownership_column :
+                !!(r.document_type_found || r.village || r.taluka || r.district || r.survey_block_no || r.ownership_column)))
             if (hasSignal) revData = r
             console.log('REV (' + source + '): ' + (hasSignal ? 'entries=' + ents.length : r ? 'no revenue-record content recognised' : 'unreadable reply'))
         }
@@ -895,8 +1119,8 @@ export async function POST(req: NextRequest) {
         // reader looks across all pages — it only ever fills the Revenue Record, never the EC.
         const revPrescreenImgs = revImgs.length > 0 ? revImgs : allImgs
         const revPrescreen: Promise<any> = (usePreScan || revPrescreenImgs.length === 0) ? Promise.resolve()
-            : AI.messages.create({ model: 'claude-sonnet-4-6', max_tokens: 8000, temperature: 0, messages: [{ role: 'user', content: [...revPrescreenImgs, { type: 'text', text: REV_PS }] }] })
-                .then(rs => takeRev(parseJSON(textOf(rs, 'revenue scan')), revImgs.length > 0 ? 'tagged pages' : 'all pages'))
+            : ask({ model: READ_MODEL, max_tokens: 8000, messages: [{ role: 'user', content: [...revPrescreenImgs, { type: 'text', text: REV_PS }] }] })
+                .then(rs => takeRev(parseJSON(T(rs, 'revenue scan')), revImgs.length > 0 ? 'tagged pages' : 'all pages'))
                 .catch(e => { revScanError = true; console.log('REV scan err:', e?.message || e) })
 
         // SPEED: don't make Haiku re-read the heavy high-res Revenue pages — REV_PS already
@@ -915,9 +1139,12 @@ export async function POST(req: NextRequest) {
             'TITLE AS PRINTED | Date: DD.MM.YYYY | No.: <registration/order number or "not stated"> | Parties: <executant> -> <claimant> | Property: <unit/survey identifier> | Authority: <issuing authority, if any>\n' +
             'Rules for the sweep: one line per document, never two documents on one line, never one document on two lines. Do NOT skip a document because it is hard to read — write its title and "not legible" in the fields you cannot read. Do NOT add a line for a document that is not in the uploaded pages. Keep each line to a single line — no prose, no commentary.\n' +
             'THEN, below the sweep, give the detailed facts (ownership history, boundaries, addresses, encumbrances, approvals) in your normal form.'
-        const step1Promise = s1Imgs.length === 0 ? Promise.resolve() : AI.messages.create({ model: 'claude-haiku-4-5-20251001', max_tokens: 7000, temperature: 0, system: S1, messages: [{ role: 'user', content: [...s1Imgs, { type: 'text', text: docInventory + '\n\n' + FORM + '\n\nExtract ALL facts. Case: ' + caseType + '. Property: ' + propertyAddress + sweep }] }] })
+        // When the frontend has already transcribed every page of every deed (deed-scan), that IS the
+        // fact sweep — nothing is re-read here.
+        if (providedDeedFacts) facts = providedDeedFacts
+        const step1Promise = (providedDeedFacts || s1Imgs.length === 0) ? Promise.resolve() : ask({ model: READ_MODEL, max_tokens: 7000, system: S1, messages: [{ role: 'user', content: [...s1Imgs, { type: 'text', text: docInventory + '\n\n' + FORM + '\n\nExtract ALL facts. Case: ' + caseType + '. Property: ' + propertyAddress + sweep }] }] })
             .then(s1 => {
-                facts = textOf(s1, 'fact sweep')
+                facts = T(s1, 'fact sweep')
                 console.log('STEP1: facts extracted, length=' + facts.length)
             })
             .catch(e => console.log('STEP1 err:', e))
@@ -944,6 +1171,7 @@ export async function POST(req: NextRequest) {
 
         // A standalone Release / Reconveyance deed the user tagged (executed after the EC was issued)
         // closes the matching active charge — matched by lender name and date, like an EC release.
+        preReleases = [...preReleases, ...providedReleases.filter((x: any) => x && x.bank)]
         if (preReleases.length > 0) {
             const act = [...lc.active], rel = [...lc.released]
             for (const ps of preReleases) applyRelease(act, rel, String(ps.bank), String(ps.deed_no || ''), String(ps.date || ''))
@@ -963,6 +1191,7 @@ export async function POST(req: NextRequest) {
             'EC Date: ' + (ecMetas.map(m => m.ec_date).join(' | ') || 'NOT PROVIDED'),
             'EC Period: ' + (ecMetas.map(m => m.ec_from + ' to ' + m.ec_to).join(' | ') || 'NOT PROVIDED'),
             'EC Rows: ' + ecRows.length,
+            ...(ecRows.some((r: any) => r.area) ? ['Areas printed in the EC rows (these come from the registered documents themselves — where another document gives a different area for the same unit, state both and say the registered deed governs): ' + ecRows.filter((r: any) => r.area).map((r: any) => str(r.col1_type, 60) + ' No.' + str(r.col6_deed_no, 40) + ' dated ' + str(r.col5_date, 20) + ': ' + str(r.area, 200)).join(' | ')] : []),
             'Status: ' + (ecRead ? lc.status : 'NOT DETERMINED — no EC was read'),
             'Summary: ' + (ecRead ? lc.summary : 'Encumbrance position not verified'),
             'Active: ' + (lc.active.length === 0 ? 'NONE' : lc.active.map(x => x.lender + ' Deed:' + x.deed_no + ' Date:' + x.date).join(' | ')),
@@ -980,6 +1209,8 @@ export async function POST(req: NextRequest) {
             '. Use this ONLY to write the single closing sentence; do NOT create chain paragraphs from it.'
 
         let revGT = ''
+        // The Nondh numbers the Revenue Record reader actually read — the only ones Part IV may cite.
+        const validNondh = new Set<string>()
         if (revData) {
             // Support both old field names and new compact field names
             // Merge double reads of one Nondh field-by-field, then sort oldest -> newest HERE. The list used
@@ -1001,13 +1232,14 @@ export async function POST(req: NextRequest) {
             // The form's property field is the most reliable statement of which unit this report is
             // about (meta.propertyDescription is not extracted yet at this point in the pipeline).
             // If no unit can be identified there, the filter stays off rather than guessing.
-            const subjUnit = subjectUnitNo(propertyAddress)
+            const { no: subjUnit, kind: subjKind } = subjectUnit(propertyAddress)
             const entryText = (m: any) => [
                 m.r || m.reason_of_mutation, m.po || m.previous_owner, m.no || m.new_owner,
                 m.sd || m.supporting_document, m.rm || m.remarks, m.sv || m.relevant_survey_no,
             ].filter(Boolean).join(' ')
-            const otherUnit = (m: any) => aboutAnotherUnit(entryText(m), subjUnit)
+            const otherUnit = (m: any) => aboutAnotherUnit(entryText(m), subjUnit, subjKind)
             const entries = allEntries.filter((m: any) => hasSubstance(m) && !otherUnit(m))
+            for (const m of allEntries) { const n = normNo(m.e || m.entry_no); if (n) validNondh.add(n) }
             const skippedBlank = allEntries.filter((m: any) => !hasSubstance(m)).length
             const skippedOther = allEntries.filter((m: any) => hasSubstance(m) && otherUnit(m)).length
             const skipped = allEntries.length - entries.length
@@ -1036,8 +1268,10 @@ export async function POST(req: NextRequest) {
                 'Land Use: ' + (revData.land_use || 'NOT PROVIDED'),
                 'Tenure: ' + (revData.tenure || 'NOT PROVIDED'),
                 'Ownership Column: ' + (revData.ownership_column || 'NOT PROVIDED'),
-                'Boja/Encumbrance Column: ' + (revData.boja_column || 'NOT PROVIDED'),
+                'Boja column of the 7/12 (corroboration only — this is NOT the EC and is never reported as an EC entry): ' + (revData.boja_column || 'NOT PROVIDED'),
                 'Ganot/Tenant Column: ' + (revData.ganot_column || 'NOT PROVIDED'),
+                'Dates printed on the extract(s): ' + (revData.record_date || 'NOT STATED') + ' — the age of an extract is its PRINT or digital-signature date; an "as on" / "last entry effect given" timestamp is only when the record last changed and says nothing about how old the extract is',
+                'Other notes on the record (cases, stays, attachments — each must be dealt with in the report): ' + (revData.other_notes || 'NONE READ'),
                 // SOP point 5: the NA / land-use conversion order must be traced and stated.
                 // REV_PS extracts it as `na_order`, but it was never forwarded to the chain
                 // writer — so add it to the Ground Truth here.
@@ -1064,10 +1298,23 @@ export async function POST(req: NextRequest) {
         // wall-clock the whole request pays for. The writers no longer depend on the analysis alone
         // — they get the raw facts too — so it does not need to be exhaustive.
         const TS2 = Date.now()
-        const s2Input = docInventory + '\n\n' + FORM + '\n\n' + GT + '\n\nEXTRACTED FACTS:\n' + facts
-        const s2Call = (part: 'meta' | 'analysis', max: number, extra = '') => AI.messages.create({ model: 'claude-sonnet-4-6', max_tokens: max, temperature: 0, system: getS2(caseType, part), messages: [{ role: 'user', content: s2Input + extra }] })
-        const [mRes, aRes] = await Promise.all([s2Call('meta', 3000), s2Call('analysis', 6000)])
-        const metaText = textOf(mRes, 'META block'), analysisText = textOf(aRes, 'legal analysis')
+        // THE CASE FILE. Sent byte-for-byte identical, and first, by the META request, the analysis and all
+        // five writers — so it is paid for in full once and read from the prompt cache six times.
+        // Nothing that differs between those requests may be added to it.
+        const CASE_FILE = '=== CASE FILE (the same for every part of this report) ===\n' + COMPARE_RULES + '\n' + docInventory + '\n\n' + FORM + '\n\n' + GT +
+            '\n\nEXTRACTED FACTS (raw, read directly off the uploaded pages — use these for detail):\n' + facts + '\n=== END OF CASE FILE ==='
+        const USE_CASE_FILE = 'The CASE FILE above holds the comparison rules, the list of documents, the form data, the EC and Revenue Record ground truth and the extracted facts. Your instructions:\n\n'
+        const s2Call = (part: 'meta' | 'analysis', max: number, extra = '', onFirst?: () => void) => ask({ model: WRITE_MODEL, max_tokens: max, room: part === 'analysis' ? 28000 : undefined, shared: CASE_FILE, system: USE_CASE_FILE + getS2(caseType, part), onFirst, messages: [{ role: 'user', content: 'Produce the output your instructions specify, from the CASE FILE.' + extra }] })
+        // META starts first; the analysis starts the moment META's reply begins, because from then on
+        // the case file is in the cache and the analysis reads it at 5% of the price. (Started
+        // together, both would pay for it in full.) The wait is a few seconds.
+        let metaStarted!: () => void
+        const metaGate = new Promise<void>(r => { metaStarted = r })
+        const mP = s2Call('meta', 3000, '', metaStarted)
+        mP.catch(() => { })
+        await metaGate
+        const [mRes, aRes] = await Promise.all([mP, s2Call('analysis', 8000)])
+        const metaText = T(mRes, 'META block'), analysisText = T(aRes, 'legal analysis')
         const meta = parseMeta(metaText)
         let verdictCode = parseVerdict(analysisText)
         if (!verdictCode) {
@@ -1076,7 +1323,7 @@ export async function POST(req: NextRequest) {
             console.log('VERDICT: final line missing from the analysis — asking for it separately')
             try {
                 const vRes = await s2Call('analysis', 40, '\n\nYOUR ANALYSIS SO FAR (it stopped before the final line):\n' + analysisText + '\n\nDo NOT repeat or continue the analysis. Output ONLY the single FINAL_VERDICT line.')
-                verdictCode = parseVerdict(textOf(vRes, 'verdict line'))
+                verdictCode = parseVerdict(T(vRes, 'verdict line'))
             } catch (e: any) { console.log('VERDICT rescue err:', e?.message || e) }
         }
         console.log('TIMING phase B (META + legal analysis, parallel): ' + secs(TS2) + ' | verdict=' + (verdictCode || 'NONE'))
@@ -1087,7 +1334,7 @@ export async function POST(req: NextRequest) {
         const lcSection = buildLifecycleSection(lc)
         // `verdict` stays in the legacy code vocabulary for the DB and the dashboards.
         // `verdictLabel` is what the report itself prints, in the master spec's exact wording.
-        const verdict = gateVerdict(verdictCode || 'PENDING', lc, ecRead)
+        const verdict = gateVerdict(verdictCode || 'PENDING', lc, ecRead, !!revData)
         const verdictLabel = VERDICT_LABEL[verdict] || VERDICT_LABEL['PENDING']
 
         // Three genuinely different scenarios, each needs its own honest message —
@@ -1101,7 +1348,7 @@ export async function POST(req: NextRequest) {
             })()
         } else if (revScanError) {
             revenueProvidedFlag = 'REVENUE_RECORD_PROVIDED: SCAN_ERROR — a Revenue Record scan was attempted but failed due to a technical error (not a content issue). Do NOT claim Revenue Record was examined or was absent. State plainly: "Revenue Record verification could not be completed due to a technical error during processing; please retry or verify manually before disbursement."'
-        } else if (revImgCount > 0 || usePreScan) {   // revImgs was emptied above — use the saved count
+        } else if (revImgCount > 0 || (usePreScan && revSource === 'tagged')) {   // revImgs was emptied above — use the saved count
             revenueProvidedFlag = 'REVENUE_RECORD_PROVIDED: TAGGED_BUT_NOT_RECOGNIZED — a document WAS specifically tagged as Revenue Record/7-12, and was scanned, but the scan could not identify recognizable 7/12, Mutation, or FERFAR content in it. Do NOT say "not tagged or produced." Instead state plainly: "A Revenue Record document was submitted for this case; however, the content could not be positively identified as a Village Form 7/12, Property Card, or Mutation Register extract on automated review. Independent manual verification of the Revenue Record is recommended before disbursement."'
         } else {
             revenueProvidedFlag = 'REVENUE_RECORD_PROVIDED: NOT_FOUND — a complete scan of all uploaded documents was performed automatically but no recognizable Revenue Record (7/12 / Property Card / Mutation Register / FERFAR) was identified. Do NOT claim Revenue Record was examined. State plainly: Revenue Record (7/12 / Mutation extract) was not found in the documents produced for examination; independent verification of the Revenue Record is recommended before disbursement.'
@@ -1114,7 +1361,7 @@ export async function POST(req: NextRequest) {
         // scheme and THIS unit belong in this report. Built from the form + the extracted property
         // description + the revenue survey number, so a writer can match on unit no./block/floor AND
         // on the land identification number.
-        const subjUnitNo = subjectUnitNo(propertyAddress) || subjectUnitNo(meta.propertyDescription || '')
+        const subjUnitNo = subjectUnit(propertyAddress).no || subjectUnit(meta.propertyDescription || '').no
         const subjectProperty = [
             '=== SUBJECT PROPERTY — THIS REPORT IS ABOUT THIS ONE PROPERTY ONLY ===',
             subjUnitNo
@@ -1147,8 +1394,11 @@ export async function POST(req: NextRequest) {
         // alone was losing per-document detail — S2 compresses, and its META block now eats a large
         // slice of the window — so sections were written from a summary of a summary. `facts` is
         // what the vision pass actually read off the pages, and it is the deepest source available.
-        const ctx = docInventory + '\n\n' + subjectProperty + '\n\n' + FORM + '\n\n' + GT + '\n\n' + revenueProvidedFlag +
-            '\n\nEXTRACTED FACTS (raw, read directly off the uploaded pages — use these for detail):\n' + facts.substring(0, 30000) +
+        // Every page of every deed is now transcribed, so the facts are long. The writers get all of it
+        // up to a generous ceiling (well inside the model's context); past that it is cut — and logged,
+        // never silently.
+        // What the writers get on top of the case file (which already holds the facts and ground truth).
+        const ctx = subjectProperty + '\n\n' + revenueProvidedFlag +
             '\n\nANALYSIS:\n' + analysis.substring(0, 20000) +
             '\n\nAPPLICANT: ' + (meta.applicant || applicantName) + '\nOWNER: ' + (meta.currentOwner || currentOwner) + '\nCASE: ' + caseType + '\nBANK: ' + bankName
 
@@ -1168,15 +1418,14 @@ export async function POST(req: NextRequest) {
         const ctxS3B = [
             subjectProperty,
             '',
-            '=== REVENUE RECORD GROUND TRUTH — the ONLY source of Mutation Entry numbers ===',
-            revGT || '(No Revenue Record Ground Truth available — see the flag below.)',
+            'The REVENUE RECORD GROUND TRUTH block in the CASE FILE above is the ONLY source of Mutation Entry numbers.' + (revGT ? '' : ' (No Revenue Record Ground Truth is available — see the flag below.)'),
             revenueProvidedFlag,
             '',
             '=== ALL OTHER TITLE EVENTS (deeds, NA/Collector orders, NOCs, Development Permission,',
             'RERA, construction, project mortgage, and the document in favour of the Proposed',
-            'Purchaser) — take these from the facts and analysis below and give each its OWN bullet',
+            'Purchaser) — take these from the facts in the case file and the analysis below and give each its OWN bullet',
             'in date order, WITHOUT any "Mutation Entry No." ===',
-            'EXTRACTED FACTS:\n' + facts.substring(0, 30000),
+            'The EXTRACTED FACTS are in the CASE FILE above.',
             '',
             'ANALYSIS:\n' + analysis.substring(0, 20000),
             '',
@@ -1196,11 +1445,11 @@ export async function POST(req: NextRequest) {
             // Token budgets sized to what each section now has to WRITE. They were left at their old
             // values when the sections grew, and every one of them was truncating mid-output — which
             // is what dropped documents from Part III and detail from Parts IV-VI.
-            safeStep3('Part III — documents', AI.messages.create({ model: 'claude-sonnet-4-6', max_tokens: 5000, temperature: 0, system: S3A, messages: [{ role: 'user', content: ctx }] })),
-            safeStep3('Part IV — chain', AI.messages.create({ model: 'claude-sonnet-4-6', max_tokens: 8000, temperature: 0, system: S3B, messages: [{ role: 'user', content: ctxS3B }] })),
-            safeStep3('Part V — alerts', AI.messages.create({ model: 'claude-sonnet-4-6', max_tokens: 4000, temperature: 0, system: S3C2, messages: [{ role: 'user', content: ctx + '\n\n=== EC DATA (source for encumbrance-related alerts) ===\n' + ecTbl + '\n' + lcSection }] })),
-            safeStep3('Part VI', AI.messages.create({ model: 'claude-sonnet-4-6', max_tokens: 4500, temperature: 0, system: S3D1, messages: [{ role: 'user', content: ctx + '\n\nVERDICT: ' + verdictLabel }] })),
-            safeStep3('Parts VII-IX', AI.messages.create({ model: 'claude-sonnet-4-6', max_tokens: 4000, temperature: 0, system: S3D2, messages: [{ role: 'user', content: ctx + '\n\nVERDICT: ' + verdictLabel }] }))
+            safeStep3('Part III — documents', ask({ model: WRITE_MODEL, max_tokens: 5000, shared: CASE_FILE, system: USE_CASE_FILE + S3A, messages: [{ role: 'user', content: ctx }] })),
+            safeStep3('Part IV — chain', ask({ model: WRITE_MODEL, max_tokens: 8000, shared: CASE_FILE, system: USE_CASE_FILE + S3B, messages: [{ role: 'user', content: ctxS3B }] })),
+            safeStep3('Part V — alerts', ask({ model: WRITE_MODEL, max_tokens: 4000, shared: CASE_FILE, system: USE_CASE_FILE + S3C2, messages: [{ role: 'user', content: ctx + '\n\n=== EC DATA (source for encumbrance-related alerts) ===\n' + ecTbl + '\n' + lcSection }] })),
+            safeStep3('Part VI', ask({ model: WRITE_MODEL, max_tokens: 4500, shared: CASE_FILE, system: USE_CASE_FILE + S3D1, messages: [{ role: 'user', content: ctx + '\n\nVERDICT: ' + verdictLabel }] })),
+            safeStep3('Parts VII-IX', ask({ model: WRITE_MODEL, max_tokens: 4000, shared: CASE_FILE, system: USE_CASE_FILE + S3D2, messages: [{ role: 'user', content: ctx + '\n\nVERDICT: ' + verdictLabel }] }))
         ])
 
         console.log('TIMING phase C (5 report writers, parallel): ' + secs(TS3) + ' | TOTAL pipeline: ' + secs(T0))
@@ -1217,17 +1466,19 @@ export async function POST(req: NextRequest) {
         }
         // normTerms on every generated section — the house terminology ("registered under",
         // "were entered") is enforced in code across the whole report, so no AI section can drift.
-        const p1 = normTerms(safeHtml(stripFences(textOf(r3a, 'r3a'))))
-        const part3 = normTerms(safeHtml(stripFences(textOf(r3b, 'r3b'))))
+        const p1 = normTerms(safeHtml(stripFences(T(r3a, 'r3a'))))
+        const chainChecked = flagUnknownNondh(normTerms(safeHtml(stripFences(T(r3b, 'r3b')))), validNondh)
+        if (chainChecked.flagged.length) console.log('PART IV: Mutation Entry No(s). not read from the Revenue Record, flagged for verification: ' + chainChecked.flagged.join(', '))
+        const part3 = chainChecked.html
         // p3 is now Part V (Alerts) alone. The EC heading and table are emitted deterministically
         // as ecBlock, and the Regulatory-Compliance and Summary-of-Title-Chain sub-sections were
         // dropped from the report — so anything resembling them that a writer emits anyway is
         // stripped below rather than printed.
-        const p3 = normTerms(safeHtml(stripFences(textOf(r3c2, 'r3c2'))))
+        const p3 = normTerms(safeHtml(stripFences(T(r3c2, 'r3c2'))))
             .replace(/<table class="ec-tbl">[\s\S]*?<\/table>/gi, '')
             .replace(/<div class="sph">\s*Details of Encumbrance Certificate[^<]*<\/div>/gi, '')
             .replace(/<div class="sph">\s*(?:Regulatory and Statutory Compliance|Summary of Title Chain)\s*<\/div>/gi, '')
-        const p4 = normTerms(safeHtml(stripFences(textOf(r3d1, 'r3d1'))) + safeHtml(stripFences(textOf(r3d2, 'r3d2'))))
+        const p4 = normTerms(safeHtml(stripFences(T(r3d1, 'r3d1'))) + safeHtml(stripFences(T(r3d2, 'r3d2'))))
 
         // §5 / §17.11 — "paiki" becomes "out of" in the property description, and only there.
         // Enforced in code so it cannot drift, exactly like normTerms.
@@ -1328,9 +1579,88 @@ export async function POST(req: NextRequest) {
             part1 + part2 + p1 + part3 + ecBlock + p3 + p4
         )
 
-        if (userId && DB) { try { await DB.from('reports').insert({ user_id: userId, case_type: caseType, applicant_name: meta.applicant || applicantName || 'Unknown', bank_name: bankName || 'Unknown', property_address: meta.propertyDescription || propertyAddress || 'Unknown', app_id: appId || refNo, verdict, report_html: html }) } catch (e) { console.log('DB:', e) } }
+        // ── THE FIVE CHECKS ──
+        // Read from the analysis, then corrected by what the CODE knows for certain: no EC read or a
+        // subsisting charge means encumbrances are not established, whatever the prose says; no
+        // revenue record read means revenue reconciliation is not established.
+        const parsedChecks = parseChecks(analysisText)
+        const checks = parsedChecks.checks.map(c => {
+            if (c.key === 'ENCUMBRANCE') {
+                if (!ecRead) return { ...c, ok: false, reason: ecState === 'not-ec' ? 'The file added as the EC is not an Encumbrance Certificate.' : ecState === 'error' ? 'The Encumbrance Certificate could not be read.' : 'No Encumbrance Certificate was provided.' }
+                if (lc.active.length > 0) return { ...c, ok: false, reason: 'Subsisting charge: ' + lc.active.map(a => a.lender + ', Mortgage Deed No. ' + (a.deed_no || 'not stated') + (a.date ? ' dated ' + a.date : '')).join('; ') + '. No release found.' }
+            }
+            if (c.key === 'REVENUE' && !revData) return { ...c, ok: false, reason: 'No revenue record (7/12 / mutation entries) was read.' }
+            return { ...c, reason: str(c.reason, 500) }
+        })
+        const summary = {
+            verdict, verdictLabel, checks,
+            established: checks.filter(c => c.ok === true).length, total: checks.length,
+            conditions: parsedChecks.conditions.slice(0, 30).map(x => str(x, 400)),
+            encumbrance: { status: ecRead ? lc.status : 'NOT DETERMINED', active: lc.active.length, released: lc.released.length },
+            ecRows: ecRows.length, mutationEntries: validNondh.size,
+        }
 
-        return NextResponse.json({ success: true, report: html, verdict, lifecycle: lc, ecRows, ecMetas })
+        const scanUsage = body.scanUsage || {}
+        const totalUsage = {
+            input: usage.input + (Number(scanUsage.input) || 0), output: usage.output + (Number(scanUsage.output) || 0),
+            calls: usage.calls + (Number(scanUsage.calls) || 0), cached: usage.cached + (Number(scanUsage.cached) || 0),
+            usd: Math.round((usage.usd + (Number(scanUsage.usd) || 0)) * 1e4) / 1e4, reused_documents: Number(body.reusedDocuments) || 0,
+        }
+        console.log('USAGE: input=' + totalUsage.input + ' output=' + totalUsage.output + ' (of which read from cache=' + totalUsage.cached + ') calls=' + totalUsage.calls + ' reused_documents=' + totalUsage.reused_documents)
+
+        // ── SAVE: the case, this version of the report, and the documents behind it ──
+        // Which report this run belongs to comes from the RUN (set by the database when the run was
+        // started), never from the request body — so a free revision cannot be saved as a new report.
+        let savedId: string | null = null, savedVersion = 1, saveError = ''
+        if (!DB) saveError = 'Report storage is not configured on the server (SUPABASE_SERVICE_ROLE_KEY is missing).'
+        else try {
+            const { data: runRow } = await sb.from('report_runs').select('report_id').eq('id', runId).maybeSingle()
+            const reportId: string | null = runRow?.report_id || null
+            const form = { caseType, bankName, applicantName, coApplicant, currentOwner, propertyAddress, boundaryEast, boundaryWest, boundaryNorth, boundarySouth }
+            const fields = {
+                case_type: caseType, applicant_name: meta.applicant || applicantName || 'Unknown', bank_name: bankName || 'Unknown',
+                property_address: meta.propertyDescription || propertyAddress || 'Unknown', verdict, report_html: html, summary, form,
+                updated_at: new Date().toISOString(),
+            }
+            if (reportId) {
+                const { data: cur, error } = await DB.from('reports').select('id, version').eq('id', reportId).eq('user_id', userId).maybeSingle()
+                if (error || !cur) throw new Error(error?.message || 'the report being revised was not found')
+                savedVersion = (cur.version || 1) + 1
+                const { error: e2 } = await DB.from('reports').update({ ...fields, version: savedVersion }).eq('id', reportId).eq('user_id', userId)
+                if (e2) throw new Error(e2.message)
+                savedId = reportId
+            } else {
+                const { data: row, error } = await DB.from('reports').insert({ user_id: userId, app_id: appId || refNo, ...fields, version: 1 }).select('id').single()
+                if (error || !row) throw new Error(error?.message || 'the report row was not created')
+                savedId = row.id
+            }
+            const { error: ev } = await DB.from('report_versions').insert({ report_id: savedId, user_id: userId, version: savedVersion, verdict, summary, report_html: html, usage: totalUsage })
+            if (ev) throw new Error(ev.message)
+            // keep the last 5 versions
+            await DB.from('report_versions').delete().eq('report_id', savedId).lte('version', savedVersion - 5)
+
+            // The documents: name, the type the user chose, the reader it went to, where the file is
+            // stored, and what was read from it (so it is not read again on a revision).
+            const docs: any[] = Array.isArray(body.documents) ? body.documents.slice(0, 80) : []
+            const rows = docs.map((d: any) => {
+                const path = typeof d?.path === 'string' && d.path.startsWith(userId + '/') && !d.path.includes('..') ? str(d.path, 300) : null
+                const facts = d?.facts && typeof d.facts === 'object' && JSON.stringify(d.facts).length <= 600000 ? d.facts : null
+                return {
+                    report_id: savedId, user_id: userId, name: str(d?.name, 200) || 'Unnamed upload', kind: str(d?.kind, 40) || 'other', reader: str(d?.reader, 20) || 'auto',
+                    pages: Math.max(0, Math.floor(Number(d?.pages) || 0)), size_bytes: Math.max(0, Math.floor(Number(d?.size) || 0)),
+                    sha256: /^[0-9a-f]{64}$/.test(String(d?.sha256 || '')) ? d.sha256 : null, storage_path: path, facts,
+                }
+            })
+            await DB.from('report_documents').delete().eq('report_id', savedId)
+            if (rows.length) { const { error: ed } = await DB.from('report_documents').insert(rows); if (ed) throw new Error(ed.message) }
+            console.log('SAVED report ' + savedId + ' v' + savedVersion + ' with ' + rows.length + ' document(s)')
+        } catch (e: any) {
+            // The user still gets the report on screen, but is TOLD it was not saved (this used to fail silently).
+            saveError = e?.message || 'unknown error'
+            console.log('SAVE FAILED:', saveError)
+        }
+
+        return NextResponse.json({ success: true, report: html, verdict, lifecycle: lc, ecRows, ecMetas, summary, usage: totalUsage, reportId: savedId, version: savedVersion, saved: !saveError && !!savedId, saveError })
 
     } catch (e: any) {
         console.error('Pipeline:', e)

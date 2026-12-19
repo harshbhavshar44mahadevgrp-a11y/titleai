@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { serverSupabase } from '@/lib/supabaseServer';
 import {
     Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell,
     AlignmentType, BorderStyle, WidthType, ShadingType, VerticalAlign,
@@ -78,6 +79,9 @@ function twoColRow(label: string, value: string, labelWidth = 2800, valueWidth =
 
 export async function POST(req: NextRequest) {
     try {
+        // Signed-in users only (the session is verified with the auth server).
+        const { data: { user } } = await (await serverSupabase()).auth.getUser();
+        if (!user) return NextResponse.json({ error: 'Please sign in.' }, { status: 401 });
         const { data: r } = await req.json();
         if (!r) return NextResponse.json({ error: 'No report data' }, { status: 400 });
 
