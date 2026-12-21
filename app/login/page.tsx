@@ -5,7 +5,6 @@ import { useSearchParams } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { safeNext } from '@/lib/supabaseConfig'
 import Logo from '@/components/Logo'
-import ThemeToggle from '@/components/ThemeToggle'
 
 // Sign in and sign up are the same step with Google: the first sign-in creates the account.
 export default function LoginPage() {
@@ -33,19 +32,20 @@ function Login() {
 
     return (
         <main className="flex min-h-screen flex-col bg-paper">
-            <header className="mx-auto flex h-16 w-full max-w-[1200px] items-center justify-between px-6 lg:px-8">
+            <header className="mx-auto flex h-20 w-full max-w-7xl items-center justify-between px-6 lg:px-8">
                 <Link href="/" aria-label="TitleMatrix home"><Logo /></Link>
-                <ThemeToggle />
+                <Link href="/" className="meta uppercase tracking-[0.2em] hover:text-ink transition-colors">← Back to home</Link>
             </header>
 
             <div className="flex flex-1 items-center justify-center px-6 pb-24">
-                <div className="rise w-full max-w-[400px]">
-                    <h1 className="display text-[36px] text-ink">{isSignup ? 'Create your account' : 'Sign in'}</h1>
+                <div className="rise w-full max-w-[460px] card px-8 py-10 md:px-10">
+                    <div className="eyebrow mb-5">{isSignup ? 'One free report' : 'Welcome back'}</div>
+                    <h1 className="display text-[44px]">{isSignup ? 'Create your account' : 'Sign in'}</h1>
                     <p className="mt-3 text-[15px] leading-[22px] text-ink-2">
                         {isSignup ? 'Use your Google account. Your first title report is free.' : 'Use the Google account you signed up with.'}
                     </p>
 
-                    <button onClick={signIn} disabled={busy} className="btn btn-secondary btn-lg mt-8 w-full !bg-sheet">
+                    <button onClick={signIn} disabled={busy} className="btn btn-secondary btn-lg mt-8 w-full !bg-white">
                         <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
                             <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
                             <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />

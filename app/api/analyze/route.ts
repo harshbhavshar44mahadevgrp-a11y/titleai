@@ -10,7 +10,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
 import { createClient } from '@supabase/supabase-js'
 import { serverSupabase, quotaError } from '@/lib/supabaseServer'
-import { replyUsd } from '@/lib/costing'
+import { replyUsd, isModelOption } from '@/lib/costing'
 import {
     type ECRow, type Charge, type LC, runLC, buildLC, applyRelease, parseVerdict, parseJSON,
     mergeByKey, mergeECRows, entryKey, sortEntries, dateKey, normNo, subjectUnit, aboutAnotherUnit, flagUnknownNondh, parseChecks, esc, safeHtml,
@@ -845,7 +845,7 @@ const pageBlocks = (imgs: any[]): any[] => imgs.flatMap((img, i) => {
 const LAYER_TXT = 'TEXT LAYER — READ THIS FIRST: some page pictures are followed by a "[TEXT LAYER ...]" block. That is the text stored inside the PDF for that page. Where it reads as sensible text it is EXACT: take every number, date, amount, deed / entry / case number, survey / block number and Latin-script name spelling from the text layer, character for character, and use the picture for layout — which column a value sits in, which row it belongs to — and for stamps, signatures and handwriting. In Gujarati text layers, convert Gujarati digits to 0-9; the letter "પ" inside a number stands for the digit 5 (પ૧પ = 515, ૩પપ૧ = 3551); a number may be split across two lines where its table cell wraps. If a digit in the picture looks different from a clean text layer, the text layer is right. Government PDFs often store their Gujarati in a private font, so PARTS of a text layer can be gibberish (meaningless Arabic-looking or Latin characters) while its digits and English words are fine: skip the gibberish parts and read those from the picture, keep the legible parts.\n\n'
 const SCAN_TXT = 'SCANNED PAGES: a page picture with no "[TEXT LAYER ...]" block after it is a scan. Read it from the picture alone, slowly, digit by digit and name by name. Scans are often faded, stamped over, or ROTATED (sideways or upside down) — turn the page in your mind and read it in its own orientation; do not skip a rotated page. The same name, number or scheme usually appears several times in a deed: where one occurrence is unclear, read it against the clearer ones and report ONE consistent reading. Where a name, firm name or digit is genuinely unclear, write your best reading followed by "(?)" — never a confident guess, and never two different spellings of the same party without saying they are the same party read twice.\n\n'
 const layerNote = (imgs: any[]): string => (imgs.some(i => layerOf(i)) ? LAYER_TXT : '') + (imgs.some(i => !layerOf(i)) ? SCAN_TXT : '')
-const readerFor = (imgs: any[]): string => imgs.some(i => !layerOf(i)) ? SCAN_MODEL : READ_MODEL
+const readerFor = (imgs: any[], m: { read: string; scan: string }): string => imgs.some(i => !layerOf(i)) ? m.scan : m.read
 // Pages that carry their own text are copied, not deciphered: little thinking is needed (and thinking
 // is billed as output, the expensive side). A scan keeps the fuller effort.
 const SCAN_EFFORT: Effort = process.env.TITLE_SCAN_EFFORT === 'low' ? 'low' : 'medium'
@@ -885,6 +885,15 @@ export async function POST(req: NextRequest) {
         const sb = await serverSupabase()
         const { data: { user } } = await sb.auth.getUser()
         if (!user) return NextResponse.json({ success: false, error: 'Please sign in to generate a report.', needsLogin: true }, { status: 401 })
+
+        // The models for THIS customer: an admin can set each one per customer (public.memberships);
+        // anything unset or not on the allowed list falls back to the server default.
+        const { data: mem } = await sb.from('memberships').select('read_model, write_model, scan_model').eq('user_id', user.id).maybeSingle()
+        const M = {
+            read: isModelOption(mem?.read_model) ? mem.read_model : READ_MODEL,
+            write: isModelOption(mem?.write_model) ? mem.write_model : WRITE_MODEL,
+            scan: isModelOption(mem?.scan_model) ? mem.scan_model : SCAN_MODEL,
+        }
 
         const body = await req.json()
         // AI tokens spent by THIS request. Scan requests hand theirs back to the browser, which adds
@@ -961,7 +970,7 @@ export async function POST(req: NextRequest) {
                 const total = Math.max(to, Number(body.totalPages) || to)
                 const head = 'FILE: "' + fileName + '" — the ' + images.length + ' image(s) below are pages ' + from + (to > from ? ' to ' + to : '') + ' of ' + total + ', in page order. Use these page numbers in your [pN] tags.\n' +
                     (docKind ? 'The user uploaded this file as: "' + docKind + '". Read it expecting that kind of document. If the pages are plainly a different kind of document, record what they actually are and add the line: "NOTE: uploaded as ' + docKind + ', but the pages show <what it is>".\n' : '') + '\n'
-                const rs = await ask({ model: readerFor(images), effort: effortFor(images), max_tokens: 8000, messages: [{ role: 'user', content: [...pageBlocks(images), { type: 'text', text: head + layerNote(images) + DEED_PS }] }] })
+                const rs = await ask({ model: readerFor(images, M), effort: effortFor(images), max_tokens: 8000, messages: [{ role: 'user', content: [...pageBlocks(images), { type: 'text', text: head + layerNote(images) + DEED_PS }] }] })
                 const text = T(rs, 'deed-scan ' + fileName + ' p' + from + '-' + to)
                 const m = text.match(/REVENUE_RECORD_PAGES:\s*([^\n]*)/i)
                 const revenuePages = m ? [...new Set((m[1].match(/\d+/g) || []).map(Number))].filter(n => n >= from && n <= to) : []
@@ -977,7 +986,7 @@ export async function POST(req: NextRequest) {
         }
         if (mode === 'release-scan') {
             try {
-                const rs = await ask({ model: readerFor(images), effort: effortFor(images), max_tokens: 2000, messages: [{ role: 'user', content: [...pageBlocks(images), { type: 'text', text: layerNote(images) + RELEASE_PS }] }] })
+                const rs = await ask({ model: readerFor(images, M), effort: effortFor(images), max_tokens: 2000, messages: [{ role: 'user', content: [...pageBlocks(images), { type: 'text', text: layerNote(images) + RELEASE_PS }] }] })
                 const parsed = parseJSON(T(rs, 'release-scan'))
                 if (!parsed) return NextResponse.json({ success: false, error: 'release deed could not be read' }, { status: 200 })
                 const releases = (Array.isArray(parsed.releases) ? parsed.releases : []).filter((x: any) => x && x.bank)
@@ -991,7 +1000,7 @@ export async function POST(req: NextRequest) {
         if (mode === 'revenue-scan' || mode === 'ec-scan') {
             const isRev = mode === 'revenue-scan'
             try {
-                const rs = await ask({ model: readerFor(images), effort: effortFor(images), max_tokens: 8000, messages: [{ role: 'user', content: [...pageBlocks(images), { type: 'text', text: layerNote(images) + (isRev ? REV_PS : EC_PS) + (body.continuation ? (isRev ? CONTINUATION_NOTE : EC_CONTINUATION_NOTE) : '') }] }] })
+                const rs = await ask({ model: readerFor(images, M), effort: effortFor(images), max_tokens: 8000, messages: [{ role: 'user', content: [...pageBlocks(images), { type: 'text', text: layerNote(images) + (isRev ? REV_PS : EC_PS) + (body.continuation ? (isRev ? CONTINUATION_NOTE : EC_CONTINUATION_NOTE) : '') }] }] })
                 // parseJSON keeps the complete items of a reply that was cut off at max_tokens.
                 const parsed = parseJSON(T(rs, mode))
                 const items = parsed ? (isRev ? (parsed.mutation_entries || parsed.entries) : parsed.rows) || [] : []
@@ -1095,7 +1104,7 @@ export async function POST(req: NextRequest) {
         // the deeds. No EC tag now means no EC — the report says so instead of inventing one.
         const ecPrescreen: Promise<any> = providedEcData ? Promise.resolve(takeEC(providedEcData))
             : psImgs.length === 0 ? Promise.resolve()
-                : ask({ model: READ_MODEL, max_tokens: 8000, messages: [{ role: 'user', content: [...psImgs, { type: 'text', text: EC_PS }] }] })
+                : ask({ model: M.read, max_tokens: 8000, messages: [{ role: 'user', content: [...psImgs, { type: 'text', text: EC_PS }] }] })
                     .then(ps => takeEC(parseJSON(T(ps, 'EC scan'))))
                     .catch(e => { ecState = 'error'; console.log('EC scan err:', e?.message || e) })
 
@@ -1119,7 +1128,7 @@ export async function POST(req: NextRequest) {
         // reader looks across all pages — it only ever fills the Revenue Record, never the EC.
         const revPrescreenImgs = revImgs.length > 0 ? revImgs : allImgs
         const revPrescreen: Promise<any> = (usePreScan || revPrescreenImgs.length === 0) ? Promise.resolve()
-            : ask({ model: READ_MODEL, max_tokens: 8000, messages: [{ role: 'user', content: [...revPrescreenImgs, { type: 'text', text: REV_PS }] }] })
+            : ask({ model: M.read, max_tokens: 8000, messages: [{ role: 'user', content: [...revPrescreenImgs, { type: 'text', text: REV_PS }] }] })
                 .then(rs => takeRev(parseJSON(T(rs, 'revenue scan')), revImgs.length > 0 ? 'tagged pages' : 'all pages'))
                 .catch(e => { revScanError = true; console.log('REV scan err:', e?.message || e) })
 
@@ -1142,7 +1151,7 @@ export async function POST(req: NextRequest) {
         // When the frontend has already transcribed every page of every deed (deed-scan), that IS the
         // fact sweep — nothing is re-read here.
         if (providedDeedFacts) facts = providedDeedFacts
-        const step1Promise = (providedDeedFacts || s1Imgs.length === 0) ? Promise.resolve() : ask({ model: READ_MODEL, max_tokens: 7000, system: S1, messages: [{ role: 'user', content: [...s1Imgs, { type: 'text', text: docInventory + '\n\n' + FORM + '\n\nExtract ALL facts. Case: ' + caseType + '. Property: ' + propertyAddress + sweep }] }] })
+        const step1Promise = (providedDeedFacts || s1Imgs.length === 0) ? Promise.resolve() : ask({ model: M.read, max_tokens: 7000, system: S1, messages: [{ role: 'user', content: [...s1Imgs, { type: 'text', text: docInventory + '\n\n' + FORM + '\n\nExtract ALL facts. Case: ' + caseType + '. Property: ' + propertyAddress + sweep }] }] })
             .then(s1 => {
                 facts = T(s1, 'fact sweep')
                 console.log('STEP1: facts extracted, length=' + facts.length)
@@ -1304,7 +1313,7 @@ export async function POST(req: NextRequest) {
         const CASE_FILE = '=== CASE FILE (the same for every part of this report) ===\n' + COMPARE_RULES + '\n' + docInventory + '\n\n' + FORM + '\n\n' + GT +
             '\n\nEXTRACTED FACTS (raw, read directly off the uploaded pages — use these for detail):\n' + facts + '\n=== END OF CASE FILE ==='
         const USE_CASE_FILE = 'The CASE FILE above holds the comparison rules, the list of documents, the form data, the EC and Revenue Record ground truth and the extracted facts. Your instructions:\n\n'
-        const s2Call = (part: 'meta' | 'analysis', max: number, extra = '', onFirst?: () => void) => ask({ model: WRITE_MODEL, max_tokens: max, room: part === 'analysis' ? 28000 : undefined, shared: CASE_FILE, system: USE_CASE_FILE + getS2(caseType, part), onFirst, messages: [{ role: 'user', content: 'Produce the output your instructions specify, from the CASE FILE.' + extra }] })
+        const s2Call = (part: 'meta' | 'analysis', max: number, extra = '', onFirst?: () => void) => ask({ model: M.write, max_tokens: max, room: part === 'analysis' ? 28000 : undefined, shared: CASE_FILE, system: USE_CASE_FILE + getS2(caseType, part), onFirst, messages: [{ role: 'user', content: 'Produce the output your instructions specify, from the CASE FILE.' + extra }] })
         // META starts first; the analysis starts the moment META's reply begins, because from then on
         // the case file is in the cache and the analysis reads it at 5% of the price. (Started
         // together, both would pay for it in full.) The wait is a few seconds.
@@ -1445,11 +1454,11 @@ export async function POST(req: NextRequest) {
             // Token budgets sized to what each section now has to WRITE. They were left at their old
             // values when the sections grew, and every one of them was truncating mid-output — which
             // is what dropped documents from Part III and detail from Parts IV-VI.
-            safeStep3('Part III — documents', ask({ model: WRITE_MODEL, max_tokens: 5000, shared: CASE_FILE, system: USE_CASE_FILE + S3A, messages: [{ role: 'user', content: ctx }] })),
-            safeStep3('Part IV — chain', ask({ model: WRITE_MODEL, max_tokens: 8000, shared: CASE_FILE, system: USE_CASE_FILE + S3B, messages: [{ role: 'user', content: ctxS3B }] })),
-            safeStep3('Part V — alerts', ask({ model: WRITE_MODEL, max_tokens: 4000, shared: CASE_FILE, system: USE_CASE_FILE + S3C2, messages: [{ role: 'user', content: ctx + '\n\n=== EC DATA (source for encumbrance-related alerts) ===\n' + ecTbl + '\n' + lcSection }] })),
-            safeStep3('Part VI', ask({ model: WRITE_MODEL, max_tokens: 4500, shared: CASE_FILE, system: USE_CASE_FILE + S3D1, messages: [{ role: 'user', content: ctx + '\n\nVERDICT: ' + verdictLabel }] })),
-            safeStep3('Parts VII-IX', ask({ model: WRITE_MODEL, max_tokens: 4000, shared: CASE_FILE, system: USE_CASE_FILE + S3D2, messages: [{ role: 'user', content: ctx + '\n\nVERDICT: ' + verdictLabel }] }))
+            safeStep3('Part III — documents', ask({ model: M.write, max_tokens: 5000, shared: CASE_FILE, system: USE_CASE_FILE + S3A, messages: [{ role: 'user', content: ctx }] })),
+            safeStep3('Part IV — chain', ask({ model: M.write, max_tokens: 8000, shared: CASE_FILE, system: USE_CASE_FILE + S3B, messages: [{ role: 'user', content: ctxS3B }] })),
+            safeStep3('Part V — alerts', ask({ model: M.write, max_tokens: 4000, shared: CASE_FILE, system: USE_CASE_FILE + S3C2, messages: [{ role: 'user', content: ctx + '\n\n=== EC DATA (source for encumbrance-related alerts) ===\n' + ecTbl + '\n' + lcSection }] })),
+            safeStep3('Part VI', ask({ model: M.write, max_tokens: 4500, shared: CASE_FILE, system: USE_CASE_FILE + S3D1, messages: [{ role: 'user', content: ctx + '\n\nVERDICT: ' + verdictLabel }] })),
+            safeStep3('Parts VII-IX', ask({ model: M.write, max_tokens: 4000, shared: CASE_FILE, system: USE_CASE_FILE + S3D2, messages: [{ role: 'user', content: ctx + '\n\nVERDICT: ' + verdictLabel }] }))
         ])
 
         console.log('TIMING phase C (5 report writers, parallel): ' + secs(TS3) + ' | TOTAL pipeline: ' + secs(T0))

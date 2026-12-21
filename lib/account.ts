@@ -47,7 +47,10 @@ export function useCached<T>(key: string, load: () => Promise<T>): T | undefined
     return value
 }
 
-export interface Account { signedIn?: boolean; email?: string; is_admin?: boolean; reports_used?: number; can_start?: boolean; free_limit?: number }
+export interface Account {
+    signedIn?: boolean; email?: string; is_admin?: boolean; reports_used?: number; can_start?: boolean; free_limit?: number
+    allowance?: number; remaining?: number; plan_name?: string | null; suspended?: boolean
+}
 export interface ReportRow {
     id: string; created_at: string; updated_at?: string; case_type: string; applicant_name: string; bank_name: string
     property_address: string; app_id: string; verdict: string; version?: number
@@ -58,14 +61,11 @@ export interface ReportRow {
 export const useAccount = () => useCached<Account | null>('account', () =>
     fetch('/api/account').then(r => r.ok ? r.json() : null))
 
-// The name of the user's paid plan, '' when there is none.
-export const usePlanName = () => useCached<string>('plan', async () => {
-    const user = await sessionUser()
-    if (!user) return ''
-    const { data } = await supabase.from('user_plans').select('plan_name').eq('user_id', user.id)
-        .order('created_at', { ascending: false }).limit(1).maybeSingle()
-    return data?.plan_name || ''
-})
+// The name of the user's plan (set by an admin), '' when there is none; undefined while loading.
+export const usePlanName = () => {
+    const a = useAccount()
+    return a === undefined ? undefined : a?.plan_name || ''
+}
 
 // Every report of the user, newest first. One list serves Overview, My reports and Billing.
 export const useReports = () => useCached<ReportRow[]>('reports', async () => {

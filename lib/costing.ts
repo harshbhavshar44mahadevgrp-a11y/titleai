@@ -3,19 +3,38 @@
 
 // ── what customers pay: per report, by volume ──────────────────────────────────────────
 export const TIERS = [
-    { name: 'Starter', range: '1 – 100', price: 149, saving: '', includes: 'All five case types · print or save as PDF · email support' },
-    { name: 'Professional', range: '101 – 200', price: 135, saving: '9% less', includes: 'Everything in Starter · priority support · report history' },
-    { name: 'Enterprise', range: '201 – 500', price: 120, saving: '19% less', includes: 'Everything in Professional · dedicated support · custom letterhead' },
-    { name: 'High enterprise', range: '501 – 999', price: 99, saving: '33% less', includes: 'Everything in Enterprise · dedicated manager · priority API access' },
+    { name: 'Starter', range: '1 – 100', price: 999, saving: '', includes: 'All five case types · print or save as PDF · email support' },
+    { name: 'Professional', range: '101 – 200', price: 899, saving: '10% less', includes: 'Everything in Starter · priority support · report history' },
+    { name: 'Enterprise', range: '201 – 500', price: 799, saving: '20% less', includes: 'Everything in Professional · dedicated support · custom letterhead' },
+    { name: 'High enterprise', range: '501 – 999', price: 699, saving: '30% less', includes: 'Everything in Enterprise · dedicated manager · priority API access' },
 ]
 export const FREE_REPORTS = 1     // every account's first report
 
-// The per-report rate of a plan, by its name; the Starter rate when there is no plan (or an
+// The price list as the database holds it (admins edit it); TIERS above is the fallback used
+// until it loads, and the seed of the price_tiers table.
+export interface Tier { name: string; range: string; price: number; includes: string }
+
+// The per-report rate of a plan, by its name; the first tier's rate when there is no plan (or an
 // unknown name) — that is what the next report would cost.
-export function rateFor(planName: string | null | undefined): number {
+export function rateFor(planName: string | null | undefined, tiers: Tier[] = TIERS): number {
     const p = String(planName || '').trim().toLowerCase()
-    return (TIERS.find(t => t.name.toLowerCase() === p) || TIERS[0]).price
+    return (tiers.find(t => t.name.toLowerCase() === p) || tiers[0] || TIERS[0]).price
 }
+
+// "9% less" against the first tier's price, or '' for the first tier itself.
+export const savingOf = (t: Tier, tiers: Tier[]) => {
+    const base = tiers[0]?.price || 0
+    const pct = base ? Math.round((1 - t.price / base) * 100) : 0
+    return pct > 0 ? pct + '% less' : ''
+}
+
+// The models an admin may give a customer (per role). null/'' = the server default.
+export const MODEL_OPTIONS = [
+    { id: 'claude-opus-5-5', label: 'Opus 5.5', note: 'most capable · dearest' },
+    { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', note: 'balanced · half the price of Opus' },
+    { id: 'claude-haiku-5-5', label: 'Haiku 5.5', note: 'fastest · cheapest' },
+]
+export const isModelOption = (id: unknown): id is string => MODEL_OPTIONS.some(m => m.id === id)
 
 // ── what a report costs us: AI tokens ──────────────────────────────────────────────────
 // Rupees per US dollar. The AI provider bills in dollars; set NEXT_PUBLIC_USD_INR to the rate on

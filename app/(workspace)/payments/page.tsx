@@ -1,170 +1,133 @@
 "use client"
 import Link from 'next/link'
+import { ArrowUpRight } from 'lucide-react'
 import AppShell from '@/components/AppShell'
-import { useAccount, usePlanName, useReports, useCached } from '@/lib/account'
-import { TIERS, FREE_REPORTS, rateFor, inr } from '@/lib/costing'
-import { fmtDate } from '@/lib/labels'
+import { useAccount, usePlanName, useReports, useCached, sessionUser } from '@/lib/account'
+import { supabase } from '@/lib/supabase'
+import { versionUsd, inr, USD_INR, type StoredUsage } from '@/lib/costing'
+import { CASE_LABELS, fmtDate } from '@/lib/labels'
 
-interface CostRow {
-    id: string; created_at: string; applicant: string; customer: string; versions: number
-    cost_inr: number; costed: boolean; estimated: boolean; billing: 'paid' | 'free' | 'internal'; price_inr: number
-}
-interface Costing { usd_inr: number; rows: CostRow[]; error?: string }
+const EYEBROW = 'flex items-center gap-3 font-mono text-[11px] uppercase tracking-[0.22em]'
+
+// The AI cost of each of the user's own reports: every stored version (revisions included),
+// summed. Row Level Security returns only the caller's versions.
+type Cost = { usd: number; versions: number; estimated: boolean }
+const useMyCosts = () => useCached<Record<string, Cost>>('my-ai-costs', async () => {
+    const user = await sessionUser()
+    if (!user) return {}
+    const { data, error } = await supabase.from('report_versions').select('report_id, usage').eq('user_id', user.id)
+    if (error) throw error
+    const out: Record<string, Cost> = {}
+    for (const v of data || []) {
+        const c = versionUsd(v.usage as StoredUsage | null)
+        const cur = out[v.report_id] || { usd: 0, versions: 0, estimated: false }
+        out[v.report_id] = { usd: cur.usd + c.usd, versions: cur.versions + 1, estimated: cur.estimated || c.estimated }
+    }
+    return out
+})
 
 export default function BillingPage() {
     const account = useAccount()
     const planName = usePlanName() || ''
     const reports = useReports()
+    const costs = useMyCosts()
 
     const isAdmin = !!account?.is_admin
     const plan = isAdmin ? 'Admin' : planName || 'Free'
     const status = isAdmin ? 'Unlimited reports'
-        : planName ? 'Active'
-            : account?.can_start === false ? 'Your free report has been used' : 'One free report available'
-    const tone = isAdmin || planName ? 'tag-ok' : account?.can_start === false ? 'tag-stop' : ''
+        : account?.suspended ? 'Account paused'
+            : (account?.remaining ?? 0) + ' of ' + (account?.allowance ?? 1) + ' reports left'
 
-    // The statement. A report counts once, when it is first generated; revising it is free.
-    // reports_used comes from the server's own count, so deleting a report does not lower it.
-    const generated = Math.max(account?.reports_used ?? 0, reports?.length ?? 0)
+    const ready = reports !== undefined && costs !== undefined
+    const rows = (reports || []).map(r => ({ r, c: costs?.[r.id] }))
+    const costed = rows.filter(x => x.c && x.c.usd > 0)
+    const totalInr = costed.reduce((s, x) => s + x.c!.usd * USD_INR, 0)
+    const avgInr = costed.length ? totalInr / costed.length : 0
     const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1)
-    const thisMonth = (reports || []).filter(r => new Date(r.created_at) >= monthStart).length
-    const free = Math.min(generated, FREE_REPORTS)
-    const billable = generated - free
-    const rate = rateFor(planName)
-    const ready = !!account && reports !== undefined
+    const monthInr = costed.filter(x => new Date(x.r.created_at) >= monthStart).reduce((s, x) => s + x.c!.usd * USD_INR, 0)
+    const anyEstimate = costed.some(x => x.c!.estimated)
 
     return (
-        <AppShell title="Billing" subtitle="Your plan, what you have used and what it comes to, in rupees.">
-            <div className="card mb-6 flex flex-col gap-3 px-6 py-5 md:flex-row md:items-center md:justify-between">
+        <AppShell title="Billing" subtitle="Your membership, and what each of your reports used in AI, in rupees.">
+            {/* the membership, as a docket */}
+            <div className="rise mb-10 flex flex-col gap-6 overflow-hidden rounded-2xl bg-luxury-espresso-dark px-7 py-7 text-luxury-bg shadow-luxury md:flex-row md:items-end md:justify-between md:px-9">
                 <div>
-                    <div className="text-[13px] leading-5 text-ink-3">Current plan</div>
-                    <div className="mt-0.5 text-[20px] leading-7 font-medium text-ink">{account ? plan : '–'}</div>
-                    {account?.email && <div className="meta mt-1">{account.email}</div>}
+                    <div className={EYEBROW + ' text-luxury-gold-bright'}><span className="h-px w-8 bg-luxury-gold-bright/60" />Membership</div>
+                    <div className="mt-3 font-serif text-[52px] font-semibold leading-none">{account ? plan : '–'}</div>
+                    {account?.email && <div className="mt-3 font-mono text-[12px] text-luxury-beige/70">{account.email}</div>}
                 </div>
-                <div className="flex items-center gap-3 self-start md:self-auto">
-                    {account && <span className={`tag ${tone}`}><span className="dot" />{status}</span>}
-                    <Link href="/#plans" className="btn btn-secondary btn-sm">See plans</Link>
+                <div className="flex flex-wrap items-center gap-4">
+                    {account && <span className="rounded-full border border-luxury-gold-bright/40 px-3 py-1.5 font-mono text-[11px] text-luxury-gold-bright">{status}</span>}
+                    <Link href="/plans" className="group inline-flex items-center gap-2 rounded-md bg-luxury-bg px-5 py-3 text-[13px] font-semibold text-luxury-espresso-dark transition-colors hover:bg-white">
+                        See plans <ArrowUpRight size={15} strokeWidth={1.75} className="transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                    </Link>
                 </div>
             </div>
 
-            {!isAdmin && (
-                <section className="card mb-8">
-                    <div className="flex items-baseline justify-between gap-4 px-6 pt-5 pb-3">
-                        <h2 className="section-title">Your usage</h2>
-                        <span className="text-[13px] leading-5 text-ink-3">{ready ? thisMonth + ' this month' : ''}</span>
-                    </div>
-                    <dl>
-                        {[
-                            ['Reports generated', ready ? String(generated) : '–'],
-                            ['Free report' + (FREE_REPORTS > 1 ? 's' : ''), ready ? (free ? '− ' + free : '0') : '–'],
-                            ['Billable reports', ready ? String(billable) : '–'],
-                            ['Rate per report' + (planName ? ' · ' + planName : ''), inr(rate)],
-                        ].map(([k, v]) => (
-                            <div key={k} className="flex items-baseline justify-between gap-6 border-t border-line px-6 py-3">
-                                <dt className="text-[14px] leading-5 text-ink-2">{k}</dt>
-                                <dd className="reg text-[14px] leading-5 text-ink">{v}</dd>
-                            </div>
-                        ))}
-                        <div className="flex items-baseline justify-between gap-6 border-t border-line-strong px-6 py-4">
-                            <dt className="text-[15px] leading-[22px] font-medium text-ink">Amount</dt>
-                            <dd className="reg text-[24px] leading-8 font-medium text-ink">{ready ? inr(billable * rate) : '–'}</dd>
-                        </div>
-                    </dl>
-                    <p className="border-t border-line px-6 py-3 text-[13px] leading-5 text-ink-3">
-                        Revising a report is free and is not counted. This is a statement of use at your current rate, not a tax invoice; payment is arranged with our team.
-                    </p>
-                </section>
-            )}
-
-            {isAdmin && <AdminCosting />}
-        </AppShell>
-    )
-}
-
-// Admins only: what each report cost to generate against what it is billed at. The server
-// refuses this data to anyone who is not an admin (app/api/admin/costing).
-function AdminCosting() {
-    const data = useCached<Costing | null>('admin-costing', () =>
-        fetch('/api/admin/costing').then(r => r.json()).catch(() => null))
-
-    if (data === undefined) return <div className="card mb-8 p-6 text-[14px] leading-5 text-ink-3">Loading costing</div>
-    if (!data || data.error) return <div className="note note-stop mb-8">The costing could not be loaded{data?.error ? ': ' + data.error : '.'}</div>
-
-    const costed = data.rows.filter(r => r.costed)
-    const totalCost = costed.reduce((s, r) => s + r.cost_inr, 0)
-    const avg = costed.length ? totalCost / costed.length : 0
-    const paid = costed.filter(r => r.billing === 'paid')
-    const revenue = paid.reduce((s, r) => s + r.price_inr, 0)
-    const anyEstimate = costed.some(r => r.estimated)
-    const tiles = [
-        { label: 'Reports costed', value: String(costed.length) },
-        { label: 'AI cost, total', value: inr(totalCost) },
-        { label: 'AI cost per report', value: costed.length ? inr(avg, 2) : '–' },
-        { label: 'Billed, less AI cost', value: inr(revenue - totalCost) },
-    ]
-
-    return (
-        <section className="mb-8">
-            <div className="flex flex-wrap items-baseline justify-between gap-2 pb-3">
-                <h2 className="section-title">Costing <span className="font-normal text-ink-3">· visible to admins only</span></h2>
-                <span className="reg text-[13px] leading-5 text-ink-3">$1 = {inr(data.usd_inr, 2)}</span>
-            </div>
-
-            <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                {tiles.map(t => (
-                    <div key={t.label} className="card px-5 py-4">
-                        <dt className="text-[13px] leading-5 text-ink-3">{t.label}</dt>
-                        <dd className="reg mt-1 text-[24px] leading-8 font-medium text-ink">{t.value}</dd>
+            {/* the figures */}
+            <dl className="rise-2 mb-10 grid grid-cols-2 border-t border-luxury-espresso lg:grid-cols-4">
+                {[
+                    { label: 'Reports', value: ready ? String(rows.length) : '–' },
+                    { label: 'AI usage, total', value: ready ? inr(totalInr) : '–' },
+                    { label: 'This month', value: ready ? inr(monthInr) : '–' },
+                    { label: 'Per report, average', value: ready && costed.length ? inr(avgInr) : '–' },
+                ].map(t => (
+                    <div key={t.label} className="border-b border-line py-6 pr-6 lg:border-b-0 lg:border-r lg:px-7 lg:first:pl-0 lg:last:border-r-0">
+                        <dt className="font-mono text-[11px] uppercase tracking-[0.2em] text-seal-deep">{t.label}</dt>
+                        <dd className="mt-3 font-serif text-[44px] font-semibold leading-none text-ink tabular-nums">{t.value}</dd>
                     </div>
                 ))}
             </dl>
 
-            {/* the question the price list has to answer: what is left after the AI bill */}
-            <div className="card mt-4 overflow-x-auto">
-                <table className="table min-w-[560px]">
-                    <thead><tr><th>Plan</th><th>Price per report</th><th>AI cost per report</th><th>Profit per report</th><th>Margin</th></tr></thead>
-                    <tbody>
-                        {TIERS.map(t => {
-                            const profit = t.price - avg
-                            return (
-                                <tr key={t.name}>
-                                    <td className="font-medium">{t.name}</td>
-                                    <td className="reg">{inr(t.price)}</td>
-                                    <td className="reg text-ink-2">{costed.length ? inr(avg, 2) : '–'}</td>
-                                    <td className={`reg ${costed.length && profit < 0 ? 'text-stop' : ''}`}>{costed.length ? inr(profit, 2) : '–'}</td>
-                                    <td className="reg text-ink-2">{costed.length ? Math.round((profit / t.price) * 100) + '%' : '–'}</td>
-                                </tr>
-                            )
-                        })}
-                    </tbody>
-                </table>
-            </div>
+            {/* one line per report */}
+            <section className="rise-3 relative overflow-hidden rounded-sm border border-luxury-espresso/15 bg-[#FFFDF8] bg-[repeating-linear-gradient(transparent_0_31px,rgba(140,115,82,0.06)_31px_32px)] px-7 py-8 shadow-[0_30px_60px_-30px_rgba(38,30,20,0.35)] md:px-10">
+                <div className="flex flex-wrap items-end justify-between gap-4 border-b-2 border-double border-luxury-espresso/40 pb-4">
+                    <div>
+                        <div className="font-mono text-[10px] tracking-[0.3em] text-seal-deep">TITLEMATRIX · STATEMENT OF USAGE</div>
+                        <h2 className="mt-1 font-serif text-[34px] font-semibold leading-tight text-ink">Your reports</h2>
+                    </div>
+                    <div className="font-mono text-[11px] text-ink-3">$1 = {inr(USD_INR, 2)}</div>
+                </div>
 
-            <div className="card mt-4 overflow-x-auto">
-                <table className="table min-w-[760px]">
-                    <thead><tr><th>Report</th><th>Customer</th><th>Date</th><th>Versions</th><th>AI cost</th><th>Billed</th><th>Profit</th></tr></thead>
-                    <tbody>
-                        {data.rows.length === 0 && <tr><td colSpan={7} className="text-ink-3">No reports yet</td></tr>}
-                        {data.rows.slice(0, 100).map(r => (
-                            <tr key={r.id}>
-                                <td className="max-w-[220px] truncate font-medium">{r.applicant}</td>
-                                <td className="max-w-[220px] truncate text-ink-2">{r.customer || '—'}</td>
-                                <td className="reg whitespace-nowrap text-[13px] text-ink-2">{fmtDate(r.created_at)}</td>
-                                <td className="reg text-ink-2">{r.versions || '—'}</td>
-                                <td className="reg whitespace-nowrap">{r.costed ? inr(r.cost_inr, 2) + (r.estimated ? ' est.' : '') : '—'}</td>
-                                <td className="reg whitespace-nowrap text-ink-2">{r.billing === 'paid' ? inr(r.price_inr) : r.billing === 'free' ? 'Free report' : 'Internal'}</td>
-                                <td className={`reg whitespace-nowrap ${r.costed && r.price_inr - r.cost_inr < 0 ? 'text-stop' : ''}`}>{r.costed ? inr(r.price_inr - r.cost_inr, 2) : '—'}</td>
+                {!ready ? <p className="py-6 text-[14px] text-ink-3">Loading</p> : rows.length === 0 ? (
+                    <p className="py-6 text-[14px] text-ink-3">You have not generated a report yet.</p>
+                ) : (
+                    <table className="mt-2 w-full text-[14px]">
+                        <thead>
+                            <tr className="text-left font-mono text-[10px] uppercase tracking-[0.2em] text-seal-deep">
+                                <th className="py-3 pr-4 font-medium">Date</th>
+                                <th className="py-3 pr-4 font-medium">Report</th>
+                                <th className="hidden py-3 pr-4 font-medium md:table-cell">Case type</th>
+                                <th className="hidden py-3 pr-4 font-medium sm:table-cell">Versions</th>
+                                <th className="py-3 text-right font-medium">AI usage</th>
                             </tr>
-                        ))}
-                    </tbody>
-                </table>
-            </div>
+                        </thead>
+                        <tbody>
+                            {rows.map(({ r, c }) => (
+                                <tr key={r.id} className="border-t border-dotted border-luxury-espresso/20">
+                                    <td className="whitespace-nowrap py-3 pr-4 font-mono text-[12px] text-ink-3">{fmtDate(r.created_at)}</td>
+                                    <td className="max-w-[260px] truncate py-3 pr-4 font-medium text-ink">
+                                        <Link href={'/reports/' + r.id} className="hover:underline hover:decoration-seal/40 hover:underline-offset-4">{r.applicant_name || 'Unknown'}</Link>
+                                    </td>
+                                    <td className="hidden py-3 pr-4 text-ink-2 md:table-cell">{CASE_LABELS[r.case_type] || r.case_type}</td>
+                                    <td className="hidden py-3 pr-4 font-mono text-ink-2 sm:table-cell">{c?.versions || '—'}</td>
+                                    <td className="whitespace-nowrap py-3 text-right font-mono text-ink">{c && c.usd > 0 ? inr(c.usd * USD_INR, 2) + (c.estimated ? ' est.' : '') : '—'}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                )}
 
-            <p className="mt-3 text-[13px] leading-5 text-ink-3">
-                AI cost covers every stored version of a report, revisions included (the last five are kept).
-                {anyEstimate && ' “est.” marks reports generated before per-model costs were recorded: they are priced at the dearest model’s rate, so the true cost is no higher.'}
-                {data.rows.length > 100 && ' Showing the latest 100 reports; the totals cover all of them.'}
-            </p>
-        </section>
+                <div className="mt-4 ml-auto flex max-w-[380px] items-baseline justify-between gap-6 border-t-2 border-double border-luxury-espresso/40 pt-3">
+                    <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-ink">Total AI usage</span>
+                    <span className="font-serif text-[40px] font-semibold leading-none text-ink">{ready ? inr(totalInr, 2) : '–'}</span>
+                </div>
+
+                <p className="mt-8 border-t border-luxury-espresso/20 pt-4 text-[12px] leading-5 text-ink-3">
+                    AI usage is what the AI models cost to read your documents and write each report, revisions included (the last five versions are kept).
+                    {anyEstimate && ' “est.” marks reports from before exact costs were recorded: they are priced at the dearest model’s rate, so the true figure is no higher.'}
+                </p>
+            </section>
+        </AppShell>
     )
 }

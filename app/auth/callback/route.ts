@@ -12,7 +12,15 @@ export async function GET(request: NextRequest) {
     if (code) {
         const supabase = await serverSupabase()
         const { error } = await supabase.auth.exchangeCodeForSession(code)
-        if (!error) return NextResponse.redirect(new URL(next, url.origin))
+        if (!error) {
+            // An admin who did not ask for a particular page lands on the admin panel.
+            const asked = url.searchParams.get('next')
+            if (!asked || asked === '/upload') {
+                const { data: isAdmin } = await supabase.rpc('is_app_admin')
+                if (isAdmin === true) return NextResponse.redirect(new URL('/admin', url.origin))
+            }
+            return NextResponse.redirect(new URL(next, url.origin))
+        }
         console.log('auth callback: code exchange failed:', error.message)
     }
     return NextResponse.redirect(new URL('/login?error=auth&next=' + encodeURIComponent(next), url.origin))

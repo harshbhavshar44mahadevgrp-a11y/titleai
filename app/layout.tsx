@@ -1,14 +1,12 @@
 ﻿import type { Metadata } from "next"
-import { IBM_Plex_Sans, IBM_Plex_Mono, Newsreader } from "next/font/google"
+import { Cormorant_Garamond, Plus_Jakarta_Sans, JetBrains_Mono } from "next/font/google"
 import "./globals.css"
-import { THEME_SCRIPT } from "@/lib/theme"
 
-// Self-hosted by next/font (no request to Google at runtime, no layout shift).
-// Plex Sans: the interface. Plex Mono: register figures — deed numbers, dates, entry numbers.
-// Newsreader: large headlines only.
-const sans = IBM_Plex_Sans({ subsets: ["latin"], weight: ["400", "500", "600"], variable: "--font-plex-sans", display: "swap" })
-const mono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-plex-mono", display: "swap" })
-const serif = Newsreader({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-newsreader", display: "swap" })
+// Self-hosted by next/font. Cormorant Garamond: headlines. Plus Jakarta Sans: the interface.
+// JetBrains Mono: register figures (deed numbers, dates, entry numbers) and eyebrows.
+const serif = Cormorant_Garamond({ subsets: ["latin"], weight: ["400", "500", "600", "700"], style: ["normal", "italic"], variable: "--font-cormorant", display: "swap" })
+const sans = Plus_Jakarta_Sans({ subsets: ["latin"], weight: ["300", "400", "500", "600", "700"], variable: "--font-jakarta", display: "swap" })
+const mono = JetBrains_Mono({ subsets: ["latin"], weight: ["400", "500", "700"], variable: "--font-jetbrains", display: "swap" })
 
 export const metadata: Metadata = {
   title: "TitleMatrix — Title search reports for bank advocates",
@@ -17,12 +15,11 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" data-theme="dark" suppressHydrationWarning className={`${sans.variable} ${mono.variable} ${serif.variable}`}>
-      <head>
-        {/* applies the saved theme before first paint, so there is no flash of the other one */}
-        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
-      </head>
-      <body>{children}</body>
+    <html lang="en" className={`scroll-smooth ${serif.variable} ${sans.variable} ${mono.variable}`}>
+      <body className="overflow-x-clip">
+        <div className="paper-grain" aria-hidden="true" />
+        {children}
+      </body>
     </html>
   )
 }

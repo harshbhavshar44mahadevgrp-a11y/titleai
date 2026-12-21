@@ -1,7 +1,6 @@
 import Link from 'next/link'
 import Logo from '@/components/Logo'
 import Pricing from '@/components/Pricing'
-import ThemeToggle from '@/components/ThemeToggle'
 
 export const metadata = { title: 'Plans — TitleMatrix' }
 
@@ -9,16 +8,17 @@ export const metadata = { title: 'Plans — TitleMatrix' }
 export default function PlansPage() {
     return (
         <div className="min-h-screen bg-paper text-ink">
-            <header className="mx-auto flex h-16 max-w-[1200px] items-center justify-between px-6 lg:px-8">
+            <header className="mx-auto flex h-20 max-w-7xl items-center justify-between px-6 md:px-12">
                 <Link href="/" aria-label="TitleMatrix home"><Logo /></Link>
-                <div className="flex items-center gap-3"><ThemeToggle /><Link href="/upload" className="btn btn-primary">Open the app</Link></div>
+                <div className="flex items-center gap-3"><Link href="/upload" className="btn btn-primary">Open the app</Link></div>
             </header>
-            <main className="mx-auto max-w-[1200px] px-6 pt-12 pb-24 lg:px-8 lg:pt-16">
-                <div className="rise max-w-[44rem]">
-                    <h1 className="display text-[40px] md:text-[52px]">Pay per report. The more you run, the less each one costs</h1>
-                    <p className="mt-5 text-[18px] leading-7 text-ink-2">No subscription and no lock-in. Start with a free report, then choose the volume that fits your practice</p>
+            <main className="mx-auto max-w-7xl px-6 pt-12 pb-24 md:px-12 lg:pt-16">
+                <div className="rise max-w-[48rem]">
+                    <div className="eyebrow mb-5">Plans • Pay per report</div>
+                    <h1 className="display text-[44px] md:text-[60px]">Pay per report. <em className="font-medium text-seal">The more you run, the less each one costs</em></h1>
+                    <p className="mt-5 text-[17px] leading-7 text-ink-2">No subscription and no lock-in. Start with a free report, then choose the volume that fits your practice</p>
                 </div>
-                <div className="rise-2 mt-12"><Pricing /></div>
+                <div className="rise-2 mt-12 max-w-4xl"><Pricing /></div>
             </main>
         </div>
     )

@@ -1,22 +1,14 @@
-// The mark is the product's idea drawn flat: three links of a title chain, oldest to newest.
-export function LogoMark({ size = 22 }: { size?: number }) {
-    return (
-        <svg width={size} height={size} viewBox="0 0 22 22" aria-hidden="true">
-            <rect width="22" height="22" rx="6" fill="var(--color-ink)" />
-            <path d="M7 6.5v9" stroke="var(--color-paper)" strokeWidth="1.25" strokeLinecap="round" opacity="0.55" />
-            <circle cx="7" cy="6.5" r="1.75" fill="var(--color-paper)" />
-            <circle cx="7" cy="11" r="1.75" fill="var(--color-paper)" />
-            <circle cx="7" cy="15.5" r="1.75" fill="var(--color-logo-dot)" />
-            <path d="M11.5 6.5h5M11.5 11h5M11.5 15.5h3" stroke="var(--color-paper)" strokeWidth="1.25" strokeLinecap="round" opacity="0.8" />
-        </svg>
-    )
-}
+// TitleMatrix wordmark, in the cast-bronze tones of the Lady Justice statue.
+const BRONZE = 'linear-gradient(100deg, #3E2614 0%, #7A4D27 28%, #C08A52 47%, #E2B67E 52%, #8E5C30 70%, #4A2E17 100%)'
+const SIZES = { sm: 'text-[26px]', md: 'text-[30px]', lg: 'text-4xl' }
 
-export default function Logo({ size = 22 }: { size?: number }) {
+export default function Logo({ size = 'md', className = '' }: { size?: keyof typeof SIZES; className?: string }) {
     return (
-        <span className="inline-flex items-center gap-2.5">
-            <LogoMark size={size} />
-            <span className="text-[16px] leading-none font-semibold tracking-[-0.01em] text-ink">TitleMatrix</span>
+        <span aria-label="TitleMatrix" className={`inline-flex select-none items-center ${className}`}>
+            <span style={{ backgroundImage: BRONZE, WebkitBackgroundClip: 'text', backgroundClip: 'text' }}
+                className={`${SIZES[size]} font-serif font-bold leading-none tracking-[0.02em] text-transparent drop-shadow-[0_1px_1px_rgba(38,30,20,0.25)]`}>
+                Title<span className="italic font-semibold">Matrix</span>
+            </span>
         </span>
     )
 }
