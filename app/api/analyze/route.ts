@@ -918,6 +918,17 @@ const COMPARE_RULES = `=== HOW TO COMPARE THE DOCUMENTS (applies to every part o
 13. THE OPINION, THE ALERTS, THE CHAIN AND THE ENCUMBRANCE STATUS MUST AGREE on names, the unit number, dates, deed numbers, areas, the status of each document, the charges and the status of each case. Where the sources themselves conflict, that conflict is an alert.
 14. SALE OF PART OF THE LAND. Where a part of the land was sold or separated, check the remaining area against EVERY document, including documents dated BEFORE that sale: a document that already gives the reduced area before the sale took place is flagged, asking whether its figure is before or after that sale.
 15. ONLY THIS CASE. Use only the documents of this case. Never carry over a fact, name or number from any other matter.
+16. ACCURACY CHECKS — apply each one before writing the sentence it concerns.
+(a) A DEED THAT WAS NOT PRODUCED: never write "in the registered deed", and never state as fact what it conveyed. Write "as per the EC" / "as per the List of Documents" / "as per the search report", and say whether that source states the unit number.
+(b) Where the area in an EC row matches ANOTHER unit in the records, say so in a CRITICAL alert and direct verification of which unit that deed conveys.
+(c) Before saying that a balance area RESULTED from a sale, check whether the same figure appears in any document dated before that sale. If it does, flag it; do not say the sale produced it.
+(d) Before saying that a deed was executed "after" or "during" a case, compare the actual dates — separately for each deed against each order. State both dates.
+(e) Persons with different surnames or different middle names / initials are DIFFERENT persons unless a document proves they are the same. Do not treat them as one, and do not call the difference a spelling variant.
+(f) An area written as Hectare-Are-Sq.m. (H-AA-SS, for example 0-36-00 or 1-20-01) is NOT a plain square-metre figure. Convert it: (H x 10000) + (AA x 100) + SS = sq. m. — so 0-36-00 = 3600 sq. m., 0-47-50 = 4750 sq. m., 1-20-01 = 12001 sq. m. ALWAYS show both: the original figure and the converted one, as "0-36-00 H-Are-Sq.m. (3600 sq. m.)". Check the arithmetic each time. Do not mistake a date written with hyphens (10-05-04) for an area.
+(g) Where the source itself carries a unit or conversion error, reproduce it "as recorded" and raise an alert; do not silently correct it.
+(h) Do not list something as an error in another advocate's search report unless a produced document contradicts it; name that document.
+(i) Never explain away a contradiction with an assumption. State both readings and write "to be confirmed".
+(j) Refer to every document by its TYPE, NUMBER and DATE. Never print the name of an uploaded file (such as "lod.pdf") anywhere in the report.
 `
 
 // ================================================================
