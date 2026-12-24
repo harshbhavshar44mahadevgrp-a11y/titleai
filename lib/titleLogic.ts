@@ -274,3 +274,46 @@ export function parseChecks(text: any): { checks: TitleCheck[]; conditions: stri
     const conditions = c.split('\n').map(l => l.replace(/^\s*[-•*\d.)]+\s*/, '').trim()).filter(l => l && !/^none\.?$/i.test(l))
     return { checks, conditions }
 }
+
+// ── report sections that are filtered or re-used after the model writes them ─────────────
+// Part III lists the documents produced. An entry that only says a document is missing is not a
+// document: it is removed, and the remaining entries are numbered again from 1.
+export function dropPlaceholderDocs(html: string): string {
+    let n = 0
+    return String(html || '')
+        .replace(/<div class="di">[\s\S]*?<\/div>/gi, m => /not\s+(?:available|provided|produced|submitted|furnished|found)/i.test(m.replace(/<[^>]+>/g, ' ')) ? '' : m)
+        .replace(/(<span class="dn">)\s*\d+\s*\.?\s*(<\/span>)/gi, (_m, a, b) => a + (++n) + '.' + b)
+}
+
+// The alerts are shown on the report page of the app, not printed in the report. This turns the
+// model's alert blocks into plain data: severity, title, what was found, and the action required.
+export interface Alert { severity: 'CRITICAL' | 'HIGH' | 'MODERATE' | 'LOW'; title: string; text: string; direction: string }
+export function parseAlerts(html: any): Alert[] {
+    const plain = (s: string) => s.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim()
+    return String(html || '').split(/<div class="ib">/i).slice(1).map(b => {
+        const sev = (b.match(/<span class="s[hml]">([^<]*)<\/span>/i)?.[1] || '').toUpperCase().trim()
+        const title = plain(b.match(/<div class="it">([\s\S]*?)<\/div>/i)?.[1] || '').replace(/^\d+\s*[.)]\s*/, '')
+        const paras = [...b.matchAll(/<p>([\s\S]*?)<\/p>/gi)].map(p => plain(p[1])).filter(Boolean)
+        const dir = paras.filter(p => /^Direction\s*:/i.test(p)).map(p => p.replace(/^Direction\s*:\s*/i, '')).join(' ')
+        return {
+            severity: (['CRITICAL', 'HIGH', 'MODERATE', 'LOW'].includes(sev) ? sev : 'MODERATE') as Alert['severity'],
+            title: title.slice(0, 200), text: paras.filter(p => !/^Direction\s*:/i.test(p)).join(' ').slice(0, 1500), direction: dir.slice(0, 800),
+        }
+    }).filter(a => a.title || a.text).slice(0, 30)
+}
+
+// ── a cheaper reader's numbers are checked against the file's own text ───────────────────
+// A digital PDF page carries its exact characters. Every number of four or more digits that a
+// reader reports from such pages must be found in that text; the ones that are not are returned,
+// and the pages are then read again by the stronger reader. A number split across two lines of a
+// table cell is accepted when its two halves stand next to each other in the text.
+const digitRuns = (t: any, min: number): string[] => {
+    let s = toArabic(t), prev = ''
+    while (s !== prev) { prev = s; s = s.replace(/(\d)પ/g, '$15').replace(/પ(?=\d)/g, '5') }   // "પ" inside a number is the digit 5
+    return s.replace(/(\d)[,\u00A0](?=\d)/g, '$1').match(new RegExp('\\d{' + min + ',}', 'g')) || []
+}
+export function unverifiedNumbers(reply: any, layerText: any): string[] {
+    const runs = digitRuns(layerText, 1), known = new Set(runs)
+    for (let i = 0; i + 1 < runs.length; i++) known.add(runs[i] + runs[i + 1])
+    return [...new Set(digitRuns(reply, 4))].filter(n => !known.has(n) && !known.has(n.replace(/^0+/, '')))
+}

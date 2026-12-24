@@ -13,7 +13,7 @@ import { serverSupabase, quotaError } from '@/lib/supabaseServer'
 import { replyUsd, isModelOption } from '@/lib/costing'
 import {
     type ECRow, type Charge, type LC, runLC, buildLC, applyRelease, parseVerdict, parseJSON,
-    mergeByKey, mergeECRows, entryKey, sortEntries, dateKey, normNo, subjectUnit, aboutAnotherUnit, flagUnknownNondh, parseChecks, esc, safeHtml,
+    mergeByKey, mergeECRows, entryKey, sortEntries, dateKey, normNo, subjectUnit, aboutAnotherUnit, flagUnknownNondh, parseChecks, esc, safeHtml, dropPlaceholderDocs, parseAlerts, unverifiedNumbers,
 } from '@/lib/titleLogic'
 
 const AI = new Anthropic()
@@ -26,6 +26,10 @@ const WRITE_MODEL = process.env.TITLE_WRITE_MODEL || 'claude-sonnet-5-5'
 // A request holding any SCANNED page (no text layer) goes to the stronger reader: on faded, rotated
 // Gujarati scans it misreads far fewer names and digits, and only those pages pay its higher price.
 const SCAN_MODEL = process.env.TITLE_SCAN_MODEL || 'claude-opus-5-5'
+// A batch in which EVERY page carries its own text is first read by this cheaper model, and its
+// numbers are then checked in code against that text. Any number that is not in the text sends the
+// batch to the READ model instead. Set TITLE_DIGITAL_MODEL=off to read such pages with the READ model only.
+const DIGITAL_MODEL = process.env.TITLE_DIGITAL_MODEL || 'claude-haiku-5-5'
 // Models before the 5 family take temperature and do no thinking unless asked.
 const LEGACY_MODEL = /claude-3|claude-(sonnet|opus|haiku)-4-[0-6]/
 // Thinking is on by default on the current models and counts toward max_tokens, so every request
@@ -359,7 +363,7 @@ PERMANENT RULES — NEVER BREAK:
 NON-NEGOTIABLE PRINCIPLES (apply to everything you produce):
 - Never assume facts. Never create facts. Never invent ownership, dates, survey numbers or legal events.
 - Never certify title continuity where documentary support is missing. Never suppress an adverse finding.
-- Keep these four apart and never blend them: VERIFIED FACTS (Part IV) | MISSING INFORMATION (Parts VII/VIII) | LEGAL ISSUES (Part V) | LEGAL CONCLUSIONS (Parts VI and IX).
+- Keep these four apart and never blend them: VERIFIED FACTS (Part IV) | MISSING INFORMATION (Parts VI/VII) | LEGAL ISSUES (the Alerts) | LEGAL CONCLUSIONS (Part V).
 - Confidence tiers, used exactly as named: MEDIUM CONFIDENCE = supported by a registered document AND a government record AND the EC AND the revenue record. LOW CONFIDENCE = supported by a single document only. NO CONFIDENCE = unsupported. There is no "HIGH" tier.
 - TITLE CERTIFICATION RULE: certify an UNCONDITIONAL clear title ONLY when ownership, title continuity, encumbrance position, revenue reconciliation and mortgageability are ALL established. Where ownership and continuity are established but one of the others is still open, certify SUBJECT TO that condition. Where title itself cannot be certified (see THE THREE VERDICTS below), the report must state exactly: INSUFFICIENT DOCUMENTATION FOR FINAL TITLE CERTIFICATION.
 - Revenue entries are CORROBORATIVE evidence, never conclusive proof of title. Revenue records are not mandatory for reconstruction where other produced documents establish the position; equally, a certified mutation entry does not require a matching deed, nor a deed a matching mutation entry.
@@ -403,12 +407,12 @@ ENTRY COVERAGE: The Revenue Record Ground Truth lists the Mutation/FERFAR entrie
 EC ANALYSIS FORMAT (exactly like this):
 EC bearing E-Application No. [APP_NO] dated [DATE] for search period [FROM] to [TO] issued by Inspector General of Registration, Revenue Department, Government of Gujarat. [N] registered transactions found on row-by-row examination.
 
-PART VI LEGAL OPINION (standard certifying language, to be used only when the title genuinely is clear):
+PART V LEGAL OPINION (standard certifying language, to be used only when the title genuinely is clear):
 "On perusal of the copies of documents referred to herein above, which I believe to be true and genuine and on examination of the entire chain of the documents and what is stated herein above, I do hereby certify that the right, title and interest of [CURRENT OWNER] in respect of the property described hereinabove are covered with all respective Title Deeds the above referred property is legal, clear, marketable, free from anomalies, valid and after the execution and registration of Sale Deed unto and in favour of [APPLICANT], He/She/They will have legal, clear, marketable, free from anomalies, valid and binding on the Mortgagor and a valid Registered Mortgage can be created, beyond reasonable doubt.
 The said immovable property is enforceable under SARFAESI Act, and further no permission for creation of mortgage is required to be obtained from any government authority.
 The property can be accepted by the way of SECURITY for the loan/advances granted or to be granted and a valid Equitable/Registered Mortgage can be created over the said property in favour of your bank."
 
-MORTGAGEABILITY (Part VI): classify the property as exactly one of — Mortgageable / Conditionally Mortgageable / Not Mortgageable — and state the lending risk on the two permitted tiers: MODERATE or LOW. Keep the reasoning short and summarised, not exhaustive prose.
+MORTGAGEABILITY (Part V): classify the property as exactly one of — Mortgageable / Conditionally Mortgageable / Not Mortgageable — and state the lending risk on the two permitted tiers: MODERATE or LOW. Keep the reasoning short and summarised, not exhaustive prose.
 
 ENCUMBRANCE SOURCE RULE: the encumbrance position (which charges are active, which are released) is
 taken ONLY from the EC GROUND TRUTH block, which is built solely from the file the user uploaded
@@ -481,8 +485,8 @@ ${FIDELITY}
   of its existence.
 - NEVER add remarks like "ILLEGIBLE", "NOT PROVIDED FOR VERIFICATION" or "BLANK".
 - Do NOT mention E-Application Receipt / E-Challan details beyond the date and search period.
-- If a registration number (or any other field) is unavailable, write exactly
-  "Registration Number not available in the uploaded document" — NEVER fabricate it.
+- If a registration number (or any other field) cannot be read, LEAVE THAT PART OF THE SENTENCE
+  OUT. NEVER fabricate it, and NEVER write "not available", "not provided" or "not stated".
 - Formal English, third person. No Gujarati script. NEVER "and others" — name every party.
 
 ═══ TERMINOLOGY (MANDATORY) ═══
@@ -516,8 +520,8 @@ The two numbers MUST be equal.
 - DROPPING a document that WAS produced is equally unacceptable — the bank relies on this list.
 Every produced document gets EXACTLY ONE entry: not zero, not two. If two uploads are two pages
 of the SAME instrument, that is one document. If a document's type or number is unclear, still
-LIST IT and write "Registration Number not available in the uploaded document" — never omit it
-because a field is missing, and never omit it because you are unsure what to call it.
+LIST IT with the fields that can be read — never omit it because a field is missing, and never
+omit it because you are unsure what to call it.
 
 ORDER: chronological — earliest document first, latest last. Never randomised. A document whose
 date cannot be determined goes LAST — ordering must never cause a document to be dropped.
@@ -614,19 +618,19 @@ START: <hr><div class="ph">PART IV — CHRONOLOGICAL TITLE CHAIN AND HISTORY OF 
 END: after the closing </ul>. The EC details (the sub-heading and the row-by-row table) are emitted by the system and follow your output — do not write them yourself, and write no summary or closing paragraph after the list.`
 
 // ================================================================
-// STEP 3C2 — PART V (ALERTS).
+// STEP 3C2 — ALERTS. Shown on the report page of the app (under Summary); NOT printed in the report.
 // This used to share a call with the EC narrative, the regulatory table and the title-chain
 // summary. Those three sections were dropped from the report, so only the alerts remain.
 // ================================================================
-const S3C2 = `Generate HTML for PART V — ALERTS ONLY. Formal English, NEVER Gujarati script.
+const S3C2 = `Generate HTML for the ALERTS ONLY. Formal English, NEVER Gujarati script.
 ${FIDELITY}
-Write nothing before the PART V header and nothing after the last alert. The Part IV EC details
+Write nothing before the ALERTS header and nothing after the last alert. The Part IV EC details
 (sub-heading and row-by-row table) are emitted by the system — do not write or repeat them, and do
 not add any regulatory-compliance table or title-chain summary of your own.
 
 CORE RULE: Never assume facts. Never create facts. Never suppress an adverse finding.
 
-<hr><div class="ph">PART V — ALERTS</div>
+<hr><div class="ph">ALERTS</div>
 [Each alert, most severe first, as concise standalone text with NO surrounding commentary — no preamble, no closing remark. Format:
 CRITICAL/HIGH: <div class="ib"><div><span class="sh">CRITICAL</span></div><div class="it">N. [Title]</div><p>[2-3 sentences with exact deed/entry numbers]</p><p><span class="sg">Direction:</span> [action required]</p></div>
 MODERATE: same with class "sm" | LOW: same with class "sl"]
@@ -654,9 +658,9 @@ END: after the last alert.`
 // ================================================================
 // STEP 3D — PARTS VII-XI SYSTEM
 // ================================================================
-const S3D1 = `Generate HTML for PART VI — LEGAL OPINION ONLY. Formal English. Keep it summarised — this is an opinion, not a restatement of the file.
+const S3D1 = `Generate HTML for PART V — LEGAL OPINION ONLY. Formal English. Keep it summarised — this is an opinion, not a restatement of the file.
 
-<hr><div class="ph">PART VI — LEGAL OPINION</div>
+<hr><div class="ph">PART V — LEGAL OPINION</div>
 <p>[Legal opinion — 4 to 6 sentences. If the title is clear, expressly state that: legal title is established; marketable title is established; mortgageable title is established; SARFAESI enforceability is established; and the security is acceptable. If defects exist, issue a QUALIFIED opinion instead and state the defect. Cover: whether ownership and title continuity are established from the revenue record mutation chain and the documents produced; the encumbrance/mortgage position (subsisting or fully discharged, with the release/reconveyance deed if any); and any conditions the bank must satisfy. Do not repeat the chain — state its conclusion.]</p>
 
 ABSOLUTE RULE: NEVER issue an unconditional approval when a CRITICAL risk exists (e.g. a TITLE BREAK, or any ownership transition unsupported by documentary evidence). In that event the opinion must be qualified and the report must not certify a clear and marketable title.
@@ -664,33 +668,38 @@ TITLE CERTIFICATION RULE: an unconditional certificate requires ownership, title
 
 THE VERDICT IN YOUR CONTEXT IS FINAL — it was decided on the full analysis. Write the opinion that supports THAT verdict: certify in the standard language when it is "CLEAR AND MARKETABLE TITLE"; certify subject to the stated conditions when it is "CLEAR TITLE SUBJECT TO CONDITIONS"; decline to certify only when it is "INSUFFICIENT DOCUMENTATION FOR FINAL TITLE CERTIFICATION". Never reach a different conclusion from the verdict given.
 
-START: <hr><div class="ph">PART VI — LEGAL OPINION</div>
-END: after the legal opinion paragraph. Do NOT write the final recommendation — Part IX is generated separately.`
+START: <hr><div class="ph">PART V — LEGAL OPINION</div>
+END: after the legal opinion paragraph. Write no recommendation section and nothing else after it.`
 
 // ================================================================
-// STEP 3E — PART IX-XI SYSTEM (split from S3D for parallel speed)
+// STEP 3E — PARTS VI-VII (documents required before and after disbursement)
 // ================================================================
-const S3D2 = `Generate HTML for PART VII, PART VIII and PART IX ONLY. Formal English, summarised. These follow Part VI.
+const S3D2 = `Generate HTML for PART VI and PART VII ONLY. Formal English. These follow Part V (Legal Opinion).
 
-<hr><div class="ph">PART VII — DOCUMENTS REQUIRED PRE-DISBURSEMENT</div>
-<ol>[Each item ONE line: <li><strong>[Document Name]</strong> — [one-line purpose]</li>. Derive these from what is actually missing or needed on THIS matter — e.g. any document flagged NOT PROVIDED FOR VERIFICATION, an unresolved Part V alert, missing N.A. Order, missing mutation entry, missing development approval, Builder's title document, Builder's NOC/consent for mortgage, Release/Reconveyance of a subsisting charge, original title deeds held by an existing lender. Do not pad with generic items that this file does not need.]</ol>
+Both lists are SHORT. They name only what THIS matter needs — a reader must be able to act on every line.
+WHO HOLDS WHAT: the bank's own List of Documents (LOD) is issued by the BANK; every other paper is
+produced by the borrower, the seller or the builder.
+NEVER list the bank's internal steps or papers the borrower cannot obtain: CERSAI registration or
+search, ROC / CHG charge filing, sanction letter, valuation report, legal audit, technical report,
+CIBIL, KYC, insurance, loan agreement, demand promissory note, internal memos.
+NEVER pad a list with generic items, and never repeat an item in both lists.
 
-<hr><div class="ph">PART VIII — DOCUMENTS REQUIRED POST-DISBURSEMENT</div>
-<ol>[5-7 items, ONE line each — e.g. Registered/Equitable Mortgage creation, CERSAI charge registration, original title deeds, property insurance, ROC/CHG charge filing if the borrower is a company, Society NOC / Share Certificate, Occupancy/BU Permission on completion.]</ol>
+<hr><div class="ph">PART VI — DOCUMENTS REQUIRED PRE-DISBURSEMENT</div>
+<ol>[At most 6 items, ONE line each: <li><strong>[Document Name]</strong> — [one-line purpose]</li>.
+In a builder purchase or a resale purchase the FIRST item is the bank's List of Documents (LOD).
+After it, only documents that are actually missing or still needed on THIS matter: a title document
+the chain depends on that was not produced, the release / reconveyance of a subsisting charge, the
+builder's NOC for mortgage, a missing N.A. order, mutation entry or development approval. If nothing
+else is outstanding, the list ends there.]</ol>
 
-<hr><div class="ph">PART IX — FINAL RECOMMENDATION</div>
-[Use the VERDICT given in context VERBATIM — do not reword it, do not soften it, do not upgrade it.
-If VERDICT is "CLEAR AND MARKETABLE TITLE":
-<div class="vc"><div class="vt" style="color:#15803d;">CLEAR AND MARKETABLE TITLE</div><p>[brief reason]</p></div>
-If VERDICT is "CLEAR TITLE SUBJECT TO CONDITIONS":
-<div class="vs"><div class="vt" style="color:#b45309;">CLEAR TITLE SUBJECT TO CONDITIONS</div><p>Mortgageable subject to: [short list of the conditions]</p></div>
-If VERDICT is "INSUFFICIENT DOCUMENTATION FOR FINAL TITLE CERTIFICATION":
-<div class="vnc"><div class="vt" style="color:#b91c1c;">INSUFFICIENT DOCUMENTATION FOR FINAL TITLE CERTIFICATION</div><p>[what could not be established, and what is required to complete the certification]</p></div>]
-<div class="final-rec"><div class="fr-title">FINAL RECOMMENDATION:</div><div class="fr-value">[the same VERDICT text, verbatim]</div></div>
-<p>[3-4 sentences: title-chain conclusion | encumbrance status | outstanding conditions | SARFAESI enforceability | bank recommendation.]</p>
+<hr><div class="ph">PART VII — DOCUMENTS REQUIRED POST-DISBURSEMENT</div>
+<ol>[At most 5 items, ONE line each, same format. Only what the borrower / seller / builder hands
+over after disbursement on THIS matter — e.g. the registered sale deed with its registration
+receipt, the Index-II, the original title deeds, the mutation entry in the purchaser's name, the
+society share certificate or NOC, the BU / occupancy permission where the unit is under construction.]</ol>
 
-START: <hr><div class="ph">PART VII — DOCUMENTS REQUIRED PRE-DISBURSEMENT</div>
-END: after the final recommendation paragraph.`
+START: <hr><div class="ph">PART VI — DOCUMENTS REQUIRED PRE-DISBURSEMENT</div>
+END: after the closing </ol> of Part VII. Write NO final recommendation, verdict box or closing paragraph.`
 
 
 // ================================================================
@@ -899,14 +908,33 @@ export async function POST(req: NextRequest) {
         // AI tokens spent by THIS request. Scan requests hand theirs back to the browser, which adds
         // them up and returns the total with the final request, so each report's cost is on record.
         const usage = { input: 0, output: 0, calls: 0, cached: 0, usd: 0 }
+        // What each step of the report cost, in US dollars: saved with the report so the admin can see where the money goes.
+        const steps: Record<string, number> = {}
         const T = (m: any, label: string): string => {
             if (m?.usage) {
                 const u = m.usage, read = u.cache_read_input_tokens || 0, write = u.cache_creation_input_tokens || 0
                 usage.input += (u.input_tokens || 0) + read + write; usage.output += u.output_tokens || 0; usage.cached += read; usage.calls++
-                usage.usd += replyUsd(m.model || '', u)      // priced per reply, at the rate of the model that answered
+                const usd = replyUsd(m.model || '', u)        // priced per reply, at the rate of the model that answered
+                usage.usd += usd; steps[label] = Math.round(((steps[label] || 0) + usd) * 1e4) / 1e4
                 console.log('TOKENS ' + label + ' [' + (m.model || '') + ']: in=' + (u.input_tokens || 0) + ' cache_read=' + read + ' cache_write=' + write + ' out=' + (u.output_tokens || 0))
             }
             return textOf(m, label)
+        }
+        // Reads one batch of pages. A scan goes to the scan model. A fully digital batch goes to the
+        // cheaper model first; it is accepted only if the reply is complete and every number in it
+        // (four digits or more) stands in the pages' own text. Otherwise the READ model reads it.
+        const readPages = async (label: string, call: (model: string) => Promise<any>): Promise<any> => {
+            const digital = images.length > 0 && images.every(i => layerOf(i))
+            if (!digital || DIGITAL_MODEL === 'off' || DIGITAL_MODEL === M.read) return call(readerFor(images, M))
+            try {
+                const first = await call(DIGITAL_MODEL)
+                const text = (first?.content || []).find((x: any) => x.type === 'text')?.text || ''
+                const bad = first?.stop_reason !== 'end_turn' || !text.trim() ? ['incomplete reply'] : unverifiedNumbers(text, images.map(layerOf).join('\n'))
+                if (bad.length === 0) return first
+                T(first, label + ' (first pass, read again)')      // its cost is still counted
+                console.log(label + ': ' + bad.length + ' number(s) not found in the page text [' + bad.slice(0, 8).join(' ') + '] — reading again with ' + M.read)
+            } catch (e: any) { console.log(label + ': first pass failed (' + (e?.message || e) + ') — reading with ' + M.read) }
+            return call(M.read)
         }
         if (body.mode === 'start') {
             // reportId = re-generate an existing report of the caller's (free; the database checks ownership).
@@ -970,7 +998,7 @@ export async function POST(req: NextRequest) {
                 const total = Math.max(to, Number(body.totalPages) || to)
                 const head = 'FILE: "' + fileName + '" — the ' + images.length + ' image(s) below are pages ' + from + (to > from ? ' to ' + to : '') + ' of ' + total + ', in page order. Use these page numbers in your [pN] tags.\n' +
                     (docKind ? 'The user uploaded this file as: "' + docKind + '". Read it expecting that kind of document. If the pages are plainly a different kind of document, record what they actually are and add the line: "NOTE: uploaded as ' + docKind + ', but the pages show <what it is>".\n' : '') + '\n'
-                const rs = await ask({ model: readerFor(images, M), effort: effortFor(images), max_tokens: 8000, messages: [{ role: 'user', content: [...pageBlocks(images), { type: 'text', text: head + layerNote(images) + DEED_PS }] }] })
+                const rs = await readPages('deed-scan ' + fileName + ' p' + from + '-' + to, model => ask({ model, effort: effortFor(images), max_tokens: 8000, messages: [{ role: 'user', content: [...pageBlocks(images), { type: 'text', text: head + layerNote(images) + DEED_PS }] }] }))
                 const text = T(rs, 'deed-scan ' + fileName + ' p' + from + '-' + to)
                 const m = text.match(/REVENUE_RECORD_PAGES:\s*([^\n]*)/i)
                 const revenuePages = m ? [...new Set((m[1].match(/\d+/g) || []).map(Number))].filter(n => n >= from && n <= to) : []
@@ -986,7 +1014,7 @@ export async function POST(req: NextRequest) {
         }
         if (mode === 'release-scan') {
             try {
-                const rs = await ask({ model: readerFor(images, M), effort: effortFor(images), max_tokens: 2000, messages: [{ role: 'user', content: [...pageBlocks(images), { type: 'text', text: layerNote(images) + RELEASE_PS }] }] })
+                const rs = await readPages('release-scan', model => ask({ model, effort: effortFor(images), max_tokens: 2000, messages: [{ role: 'user', content: [...pageBlocks(images), { type: 'text', text: layerNote(images) + RELEASE_PS }] }] }))
                 const parsed = parseJSON(T(rs, 'release-scan'))
                 if (!parsed) return NextResponse.json({ success: false, error: 'release deed could not be read' }, { status: 200 })
                 const releases = (Array.isArray(parsed.releases) ? parsed.releases : []).filter((x: any) => x && x.bank)
@@ -1000,7 +1028,7 @@ export async function POST(req: NextRequest) {
         if (mode === 'revenue-scan' || mode === 'ec-scan') {
             const isRev = mode === 'revenue-scan'
             try {
-                const rs = await ask({ model: readerFor(images, M), effort: effortFor(images), max_tokens: 8000, messages: [{ role: 'user', content: [...pageBlocks(images), { type: 'text', text: layerNote(images) + (isRev ? REV_PS : EC_PS) + (body.continuation ? (isRev ? CONTINUATION_NOTE : EC_CONTINUATION_NOTE) : '') }] }] })
+                const rs = await readPages(mode, model => ask({ model, effort: effortFor(images), max_tokens: 8000, messages: [{ role: 'user', content: [...pageBlocks(images), { type: 'text', text: layerNote(images) + (isRev ? REV_PS : EC_PS) + (body.continuation ? (isRev ? CONTINUATION_NOTE : EC_CONTINUATION_NOTE) : '') }] }] }))
                 // parseJSON keeps the complete items of a reply that was cut off at max_tokens.
                 const parsed = parseJSON(T(rs, mode))
                 const items = parsed ? (isRev ? (parsed.mutation_entries || parsed.entries) : parsed.rows) || [] : []
@@ -1454,11 +1482,11 @@ export async function POST(req: NextRequest) {
             // Token budgets sized to what each section now has to WRITE. They were left at their old
             // values when the sections grew, and every one of them was truncating mid-output — which
             // is what dropped documents from Part III and detail from Parts IV-VI.
-            safeStep3('Part III — documents', ask({ model: M.write, max_tokens: 5000, shared: CASE_FILE, system: USE_CASE_FILE + S3A, messages: [{ role: 'user', content: ctx }] })),
+            safeStep3('Part III — documents', ask({ model: M.write, effort: 'low', max_tokens: 5000, shared: CASE_FILE, system: USE_CASE_FILE + S3A, messages: [{ role: 'user', content: ctx }] })),
             safeStep3('Part IV — chain', ask({ model: M.write, max_tokens: 8000, shared: CASE_FILE, system: USE_CASE_FILE + S3B, messages: [{ role: 'user', content: ctxS3B }] })),
-            safeStep3('Part V — alerts', ask({ model: M.write, max_tokens: 4000, shared: CASE_FILE, system: USE_CASE_FILE + S3C2, messages: [{ role: 'user', content: ctx + '\n\n=== EC DATA (source for encumbrance-related alerts) ===\n' + ecTbl + '\n' + lcSection }] })),
-            safeStep3('Part VI', ask({ model: M.write, max_tokens: 4500, shared: CASE_FILE, system: USE_CASE_FILE + S3D1, messages: [{ role: 'user', content: ctx + '\n\nVERDICT: ' + verdictLabel }] })),
-            safeStep3('Parts VII-IX', ask({ model: M.write, max_tokens: 4000, shared: CASE_FILE, system: USE_CASE_FILE + S3D2, messages: [{ role: 'user', content: ctx + '\n\nVERDICT: ' + verdictLabel }] }))
+            safeStep3('Alerts', ask({ model: M.write, max_tokens: 4000, shared: CASE_FILE, system: USE_CASE_FILE + S3C2, messages: [{ role: 'user', content: ctx + '\n\n=== EC DATA (source for encumbrance-related alerts) ===\n' + ecTbl + '\n' + lcSection }] })),
+            safeStep3('Part V — legal opinion', ask({ model: M.write, effort: 'low', max_tokens: 4500, shared: CASE_FILE, system: USE_CASE_FILE + S3D1, messages: [{ role: 'user', content: ctx + '\n\nVERDICT: ' + verdictLabel }] })),
+            safeStep3('Parts VI-VII', ask({ model: M.write, effort: 'low', max_tokens: 4000, shared: CASE_FILE, system: USE_CASE_FILE + S3D2, messages: [{ role: 'user', content: ctx + '\n\nVERDICT: ' + verdictLabel }] }))
         ])
 
         console.log('TIMING phase C (5 report writers, parallel): ' + secs(TS3) + ' | TOTAL pipeline: ' + secs(T0))
@@ -1475,11 +1503,11 @@ export async function POST(req: NextRequest) {
         }
         // normTerms on every generated section — the house terminology ("registered under",
         // "were entered") is enforced in code across the whole report, so no AI section can drift.
-        const p1 = normTerms(safeHtml(stripFences(T(r3a, 'r3a'))))
+        const p1 = dropPlaceholderDocs(normTerms(safeHtml(stripFences(T(r3a, 'r3a')))))
         const chainChecked = flagUnknownNondh(normTerms(safeHtml(stripFences(T(r3b, 'r3b')))), validNondh)
         if (chainChecked.flagged.length) console.log('PART IV: Mutation Entry No(s). not read from the Revenue Record, flagged for verification: ' + chainChecked.flagged.join(', '))
         const part3 = chainChecked.html
-        // p3 is now Part V (Alerts) alone. The EC heading and table are emitted deterministically
+        // p3 is the alerts alone: they go to the report page (summary.alerts), not into the report. The EC heading and table are emitted deterministically
         // as ecBlock, and the Regulatory-Compliance and Summary-of-Title-Chain sub-sections were
         // dropped from the report — so anything resembling them that a writer emits anyway is
         // stripped below rather than printed.
@@ -1487,7 +1515,9 @@ export async function POST(req: NextRequest) {
             .replace(/<table class="ec-tbl">[\s\S]*?<\/table>/gi, '')
             .replace(/<div class="sph">\s*Details of Encumbrance Certificate[^<]*<\/div>/gi, '')
             .replace(/<div class="sph">\s*(?:Regulatory and Statutory Compliance|Summary of Title Chain)\s*<\/div>/gi, '')
+        // A recommendation section is no longer part of the report: if a writer adds one anyway it is cut.
         const p4 = normTerms(safeHtml(stripFences(T(r3d1, 'r3d1'))) + safeHtml(stripFences(T(r3d2, 'r3d2'))))
+            .replace(/<hr>\s*<div class="ph">[^<]*FINAL RECOMMENDATION[\s\S]*$/i, '')
 
         // §5 / §17.11 — "paiki" becomes "out of" in the property description, and only there.
         // Enforced in code so it cannot drift, exactly like normTerms.
@@ -1570,22 +1600,19 @@ export async function POST(req: NextRequest) {
             '<p><strong>Bounded as Under:</strong></p>' +
             '<table class="mt">' + boundsRows + '</table>'
 
-        // FINAL REPORT FORMAT — the nine fixed Parts of the master spec §12, in order:
-        //   PART I    — Borrower, Mortgagor and Current Ownership     (part1, deterministic)
-        //   PART II   — Property Description along with Boundaries    (part2, deterministic)
-        //   PART III  — Description of Documents Verified/Scrutinized (p1  = S3A)
-        //   PART IV   — Chronological Title Chain and History         (part3 = S3B chain, then
-        //               ecBlock = the EC heading + row-by-row table + mortgage lifecycle table,
-        //               all built in code. The EC narrative, the Regulatory-Compliance table and
-        //               the Summary of Title Chain were removed from the report on request.)
-        //   PART V    — Alerts                                        (p3 = S3C2)
-        //   PART VI   — Legal Opinion                                 (p4 = S3D1; Mortgageability,
-        //               Lending Risk and Confidence Level were removed.)
-        //   PART VII  — Documents Required Pre-Disbursement           (p4 continues = S3D2)
-        //   PART VIII — Documents Required Post-Disbursement          (p4 continues = S3D2)
-        //   PART IX   — Final Recommendation                          (p4 continues = S3D2)
+        // FINAL REPORT FORMAT — seven Parts, in order:
+        //   PART I   — Borrower, Mortgagor and Current Ownership     (part1, deterministic)
+        //   PART II  — Property Description along with Boundaries    (part2, deterministic)
+        //   PART III — Description of Documents Verified/Scrutinized (p1 = S3A, missing-document entries removed)
+        //   PART IV  — Chronological Title Chain and History         (part3 = S3B chain, then ecBlock =
+        //              the EC heading + row-by-row table + mortgage lifecycle table, all built in code)
+        //   PART V   — Legal Opinion                                 (p4 = S3D1)
+        //   PART VI  — Documents Required Pre-Disbursement           (p4 continues = S3D2)
+        //   PART VII — Documents Required Post-Disbursement          (p4 continues = S3D2)
+        // The Alerts (p3 = S3C2) are saved with the summary and shown on the report page. The Final
+        // Recommendation was removed at the advocate's request.
         const html = buildReport(refNo, appId, today, bankName, loanMap[caseType] || loanType,
-            part1 + part2 + p1 + part3 + ecBlock + p3 + p4
+            part1 + part2 + p1 + part3 + ecBlock + p4
         )
 
         // ── THE FIVE CHECKS ──
@@ -1607,6 +1634,7 @@ export async function POST(req: NextRequest) {
             conditions: parsedChecks.conditions.slice(0, 30).map(x => str(x, 400)),
             encumbrance: { status: ecRead ? lc.status : 'NOT DETERMINED', active: lc.active.length, released: lc.released.length },
             ecRows: ecRows.length, mutationEntries: validNondh.size,
+            alerts: parseAlerts(p3),
         }
 
         const scanUsage = body.scanUsage || {}
@@ -1614,6 +1642,7 @@ export async function POST(req: NextRequest) {
             input: usage.input + (Number(scanUsage.input) || 0), output: usage.output + (Number(scanUsage.output) || 0),
             calls: usage.calls + (Number(scanUsage.calls) || 0), cached: usage.cached + (Number(scanUsage.cached) || 0),
             usd: Math.round((usage.usd + (Number(scanUsage.usd) || 0)) * 1e4) / 1e4, reused_documents: Number(body.reusedDocuments) || 0,
+            steps: { 'reading the documents': Math.round((Number(scanUsage.usd) || 0) * 1e4) / 1e4, ...steps },
         }
         console.log('USAGE: input=' + totalUsage.input + ' output=' + totalUsage.output + ' (of which read from cache=' + totalUsage.cached + ') calls=' + totalUsage.calls + ' reused_documents=' + totalUsage.reused_documents)
 

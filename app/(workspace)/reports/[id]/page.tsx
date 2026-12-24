@@ -11,7 +11,7 @@ import { kindOf } from '@/lib/docKinds'
 import { viewUrl, fmtBytes } from '@/lib/documents'
 
 interface Check { key: string; label: string; ok: boolean | null; reason: string }
-interface Summary { verdict: string; verdictLabel: string; checks: Check[]; established: number; total: number; conditions: string[]; ecRows?: number; mutationEntries?: number }
+interface Summary { verdict: string; verdictLabel: string; checks: Check[]; established: number; total: number; conditions: string[]; ecRows?: number; mutationEntries?: number; alerts?: { severity: string; title: string; text: string; direction: string }[] }
 interface Report {
     id: string; created_at: string; updated_at?: string; case_type: string; applicant_name: string; bank_name: string
     property_address: string; app_id: string; verdict: string; report_html?: string; version?: number
@@ -225,6 +225,24 @@ export default function ReportDetailPage() {
                                     ))}
                                 </ul>
                             )}
+                        {/* the alerts: shown here, not printed in the report */}
+                        {s.alerts && s.alerts.length > 0 && (
+                            <>
+                                <h3 className="section-title mt-6 border-t border-line pt-5">Alerts <span className="meta ml-2">not printed in the report</span></h3>
+                                <ul className="mt-3 flex flex-col">
+                                    {s.alerts.map((a, i) => (
+                                        <li key={i} className="border-t border-line py-3 first:border-t-0">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <span className={`tag tag-${a.severity === 'LOW' ? 'ok' : a.severity === 'MODERATE' ? 'caution' : 'stop'}`}><span className="dot" />{a.severity.charAt(0) + a.severity.slice(1).toLowerCase()}</span>
+                                                <span className="text-[14px] leading-6 font-medium text-ink">{a.title}</span>
+                                            </div>
+                                            {a.text && <p className="mt-1.5 text-[14px] leading-[22px] text-ink-2">{a.text}</p>}
+                                            {a.direction && <p className="mt-1 text-[14px] leading-[22px] text-ink"><span className="font-medium">Action:</span> {a.direction}</p>}
+                                        </li>
+                                    ))}
+                                </ul>
+                            </>
+                        )}
                         <p className="meta mt-6">The count shows how many of the five named checks stand. It is not a score or a probability</p>
                     </>
                 )}
