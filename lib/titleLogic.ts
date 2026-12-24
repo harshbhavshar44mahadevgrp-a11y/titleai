@@ -341,3 +341,25 @@ export function unverifiedNumbers(reply: any, layerText: any): string[] {
     for (let i = 0; i + 1 < runs.length; i++) known.add(runs[i] + runs[i + 1])
     return [...new Set(digitRuns(reply, 4))].filter(n => !known.has(n) && !known.has(n.replace(/^0+/, '')))
 }
+
+// ── the EC result and the overall encumbrance position are two different answers ─────────
+// The EC result comes from the EC rows alone. The overall position also counts every charge found
+// in ANY other document (title deeds deposited with a lender, a project loan). One unreleased
+// charge, a subsisting registered charge or an unread EC makes the overall position NOT CLEAR.
+// `chargesLine`: the analysis' list, entries separated by ";;", each ending RELEASED or NOT RELEASED.
+export function unreleasedCharges(chargesLine: any): string[] {
+    return String(chargesLine || '').split(';;').map(x => x.trim().replace(/\s+/g, ' '))
+        .filter(x => x && !/^(none|nil|not applicable)\.?$/i.test(x) && !/(?<!\bnot\s)(?<!\bun)\breleased\s*\.?\s*$/i.test(x))
+}
+export function encumbranceStatus(lc: LC, ecRead: boolean, chargesLine: any): { ecResult: string; overall: string; clear: boolean; unreleased: string[] } {
+    const unreleased = unreleasedCharges(chargesLine)
+    const ecResult = !ecRead ? 'NOT VERIFIED — no Encumbrance Certificate was read'
+        : lc.active.length > 0 ? 'Registered encumbrance subsisting'
+            : (lc.released.length + lc.unmatched.length) > 0 ? 'NIL subsisting registered encumbrance (earlier charges released)' : 'NIL registered encumbrance'
+    const clear = ecRead && lc.active.length === 0 && unreleased.length === 0
+    const overall = clear ? 'CLEAR'
+        : !ecRead ? 'NOT CLEAR, the Encumbrance Certificate was not verified' + (unreleased.length ? ' and charges outside EC are pending release' : '')
+            : lc.active.length > 0 ? 'NOT CLEAR, registered charge subsisting' + (unreleased.length ? ' and charges outside EC pending release' : '')
+                : 'NOT CLEAR, charges outside EC pending release'
+    return { ecResult, overall, clear, unreleased }
+}

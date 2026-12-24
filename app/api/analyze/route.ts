@@ -13,7 +13,7 @@ import { serverSupabase, quotaError } from '@/lib/supabaseServer'
 import { replyUsd, isModelOption } from '@/lib/costing'
 import {
     type ECRow, type Charge, type LC, runLC, buildLC, applyRelease, parseVerdict, parseJSON,
-    mergeByKey, mergeECRows, entryKey, sortEntries, dateKey, normNo, subjectUnit, aboutAnotherUnit, flagUnknownNondh, parseChecks, esc, safeHtml, dropPlaceholderDocs, parseAlerts, unverifiedNumbers, mergeEntries,
+    mergeByKey, mergeECRows, entryKey, sortEntries, dateKey, normNo, subjectUnit, aboutAnotherUnit, flagUnknownNondh, parseChecks, esc, safeHtml, dropPlaceholderDocs, parseAlerts, unverifiedNumbers, mergeEntries, encumbranceStatus,
 } from '@/lib/titleLogic'
 
 const AI = new Anthropic()
@@ -133,12 +133,18 @@ function buildECTable(rows: ECRow[], lc: LC): string {
     return h + '</table>'
 }
 
-function buildLifecycleSection(lc: LC): string {
+// The only two status lines of the EC section. "EC Result" is what the EC rows show; "Overall
+// Encumbrance Status" counts every charge found in any document.
+const encRows = (enc: { ecResult: string; overall: string; unreleased: string[] }) =>
+    '<tr><td>D. EC Result</td><td>:</td><td><strong>' + esc(enc.ecResult) + '</strong></td></tr>' +
+    '<tr><td>E. Overall Encumbrance Status</td><td>:</td><td><strong>' + esc(enc.overall) + '</strong>' +
+    (enc.unreleased.length ? '<br>' + enc.unreleased.map((x, i) => (i + 1) + '. ' + esc(x)).join('<br>') : '') + '</td></tr>'
+function buildLifecycleSection(lc: LC, enc: { ecResult: string; overall: string; unreleased: string[] }): string {
     const actRow = lc.active.length === 0 ? 'NIL' : lc.active.map(a => esc(a.lender) + ' — Mortgage Deed No. ' + esc(a.deed_no || 'not stated') + ' dated ' + esc(a.date || 'not stated') + ' — ACTIVE AND SUBSISTING.').join('<br>')
     const relRow = lc.released.length === 0 ? 'NIL' : lc.released.map(r => esc(r.lender) + ' — Mortgage Deed No. ' + esc(r.deed_no || 'not stated') + ' dated ' + esc(r.date || 'not stated') + ' — DISCHARGED vide Reconveyance / Release Deed No. ' + esc(r.release_deed_no || 'not stated') + ' dated ' + esc(r.release_date || 'not stated') + '. No subsisting charge remains.').join('<br>')
     // A release whose mortgage is not in this EC — normally a charge created before the search period.
     const umRow = lc.unmatched.length === 0 ? 'NIL' : lc.unmatched.map(r => esc(r.lender) + ' — Release Deed No. ' + esc(r.release_deed_no || 'not stated') + ' dated ' + esc(r.release_date || 'not stated') + ' — the corresponding Mortgage Deed does not appear in the EC search period.').join('<br>')
-    return '<table class="mt"><tr><td>A. Active Mortgages</td><td>:</td><td>' + actRow + '</td></tr><tr><td>B. Released Mortgages</td><td>:</td><td>' + relRow + '</td></tr><tr><td>C. Unmatched Releases</td><td>:</td><td>' + umRow + '</td></tr><tr><td>D. Overall Encumbrance Status</td><td>:</td><td><strong>' + lc.status + '</strong> — ' + esc(lc.summary) + '</td></tr></table>'
+    return '<table class="mt"><tr><td>A. Active Mortgages</td><td>:</td><td>' + actRow + '</td></tr><tr><td>B. Released Mortgages</td><td>:</td><td>' + relRow + '</td></tr><tr><td>C. Unmatched Releases</td><td>:</td><td>' + umRow + '</td></tr>' + encRows(enc) + '</table>'
 }
 
 // ================================================================
@@ -342,11 +348,12 @@ PROPERTY_DESCRIPTION: [MANDATORY EXACT PARAGRAPH FORMAT — a SINGLE compact par
 "Opinion on title and search in respect of immovable property bearing Flat/Unit/Shop/Plot/Sub Plot/Office No. [X] on [Nth] Floor having Carpet Area admeasuring [X] Sq. Mtrs., along with Balcony area admeasuring [X] Sq. Mtrs. and Wash area admeasuring [X] Sq. Mtrs. together with undivided proportionate share area admeasuring [X] Sq. Mtrs. in the scheme known as "[Scheme Name]" constructed over Non-Agricultural land bearing Final Plot No. [X] of T.P. Scheme No. [X] allotted in lieu of Revenue/Block/Survey/City Survey No. [X], situate lying and being at Mouje: [Village], Taluka: [Taluka], District [District]."
 Keep only the unit word that actually applies (Flat / Unit / Shop / Plot / Sub Plot / Office) — delete the others.
 If any individual area component (Balcony/Wash/UPS) is not applicable or not found in documents, omit that specific clause naturally rather than leaving a blank.
+WHERE THE DOCUMENTS GIVE CONFLICTING AREAS for the unit (see AREA_TABLE), do NOT pick or merge figures: leave the area clauses out of this paragraph and write in their place "Area and undivided land share: see the area table; to be confirmed from the registered conveyance [name it by number if known]".
 IN THIS FIELD ONLY, write "out of" wherever the source says "paiki" — e.g. "Survey No. 288 Paiki" becomes "Survey No. 288 out of". (In the Part IV narrative "paiki" is kept exactly as the source states it.)]
 PROPERTY_BOUNDARIES: [East (Purva): | West (Pashchim): | North (Uttar): | South (Dakshin): — take them from the LATEST provided deed. In a BUILDER PURCHASE case take them from the Allotment Letter / Agreement for Sale / Draft Sale Deed executed in favour of the proposed purchaser instead. Check every document including annexures. All four are mandatory.]
 SELLER_TYPE: [exactly one word — BUILDER if the party selling to the Proposed Purchaser is the builder / developer of the scheme; INDIVIDUAL if it is an owner who earlier bought the unit; UNKNOWN if the documents do not show a sale to the Proposed Purchaser.]
-AREA_TABLE: [ONE line. Every document or record that states an area for the SUBJECT UNIT, in this exact form, entries separated by " ;; ":  source document or EC row or Mutation Entry, with its number and date | carpet area | super built-up area | undivided land share. Write "not stated" for a figure that source does not give. Copy the figures exactly — do NOT reconcile, average or choose between them.]
-CHARGES_OUTSIDE_EC: [ONE line. Every charge, loan or lender that appears in ANY document but is NOT a registered encumbrance in the EC — deposit of title deeds, a project loan, a lender named without explanation — entries separated by " ;; ":  lender (one spelling) — nature of the charge — the document that shows it — released or not. Write NONE if there is none.]
+AREA_TABLE: [ONE line. Every document or record that states an area for the SUBJECT UNIT, in this exact form, entries separated by " ;; ":  source document or EC row or Mutation Entry, with its number, date and page | unit number, floor and block exactly as THAT source writes them | carpet area | built-up or super built-up area | undivided land share. Write "not stated" for a figure that source does not give. Copy the figures exactly, each with its complete unit (sq. m. / sq. yards) — do NOT reconcile, average or choose between them; where the source is cut off write "sq. (unit cut off in source)".]
+CHARGES_OUTSIDE_EC: [ONE line. Every charge, loan or lender that appears in ANY document but is NOT a registered encumbrance in the EC — deposit of title deeds, a project loan, a lender named without explanation — entries separated by " ;; ":  lender (one spelling) — nature of the charge — the document that shows it, with page — then, as the LAST words of the entry, exactly NOT RELEASED or RELEASED. Write RELEASED only where a release deed, No Due Certificate or NOC of that lender was actually PRODUCED; otherwise NOT RELEASED. Write NONE if there is no such charge.]
 ---END META---
 
 LANGUAGE RULE — ABSOLUTE, NO EXCEPTIONS:
@@ -641,8 +648,9 @@ CORE RULE: Never assume facts. Never create facts. Never suppress an adverse fin
 
 <hr><div class="ph">PART V — ALERTS</div>
 [Each alert, most severe first, as concise standalone text with NO surrounding commentary — no preamble, no closing remark. Format:
-CRITICAL/HIGH: <div class="ib"><div><span class="sh">CRITICAL</span></div><div class="it">N. [Title]</div><p>[the finding — 2-3 sentences with exact deed/entry numbers]</p><p><span class="sg">Source:</span> [the document, EC row or entry it comes from]</p><p><span class="sg">Risk:</span> [what it means for the bank's security]</p><p><span class="sg">Direction:</span> [action required]</p></div>
+CRITICAL/HIGH: <div class="ib"><div><span class="sh">CRITICAL</span></div><div class="it">N. [Title]</div><p>[the finding — 2-3 sentences with exact deed/entry numbers]</p><p><span class="sg">Source:</span> [the document, EC row or entry it comes from, with the page number]</p><p><span class="sg">Risk:</span> [what it means for the bank's security]</p><p><span class="sg">Direction:</span> [action required]</p></div>
 Order: every CRITICAL alert first, then HIGH, then MODERATE, then LOW.
+SEVERITY GUIDE — CRITICAL: the owner's own deed not produced; a unit or area mismatch; an unreleased charge; litigation or a status-quo order affecting the property; a break in title. HIGH: builder's deeds, root of title, N.A. order, sanctioned plan, BU or RERA missing; lis pendens (a deed executed during proceedings); the signatory's authority; sale of part of the land. MODERATE: errors in another advocate's search report; name variations; an outdated revenue record; a pending stamp-duty or similar case. LOW: minor gaps. Raise the level where the facts justify it. Never invent an alert where there is no issue, and never merge two different issues into one alert.
 MODERATE: same with class "sm" | LOW: same with class "sl"]
 Raise an alert (do not stay silent) for any of these that is present on the documents produced:
 - TITLE CHAIN BREAK (severity CRITICAL — any ownership transition lacking documentary support)
@@ -665,6 +673,8 @@ Raise an alert (do not stay silent) for any of these that is present on the docu
 - A company or firm through which the land passed that is absent from the later partners / signatories
 - Every pending case, appeal, revision or stamp-duty case noted anywhere on the record, each with its number and present status
 - Every stay / status-quo order: how long it ran and whether a later order ended it
+- LIS PENDENS — ALWAYS ITS OWN ALERT, severity HIGH: go through every deed in the EC and the documents and compare its date with the dates of the orders and proceedings on the record; list each deed that was executed or registered AFTER a proceeding about the land or its revenue entries had begun, with the deed's number and date and the order it followed. If there is no such deed, do not raise it
+- MUTATION ENTRIES THAT CONTRADICT EACH OTHER: an entry that says heirs or land were omitted from an earlier entry which already shows them; heirs who differ between two entries; an entry number and date out of sequence — name both entries
 - An illegible document, or one whose names, scheme name or numbers are inconsistent within itself or with the registry data
 - Errors in another advocate's Title Search Report among the documents (for example it answers "No" to litigation while the revenue record shows cases, or names a lender not explained elsewhere)
 - A revenue extract that is old (by its print date) | a gap between the EC's search period and today, or between two ECs
@@ -689,6 +699,7 @@ TITLE CERTIFICATION RULE: an unconditional certificate requires ownership, title
 THE VERDICT IN YOUR CONTEXT IS FINAL — it was decided on the full analysis. Write the opinion that supports THAT verdict: certify in the standard language when it is "CLEAR AND MARKETABLE TITLE"; certify subject to the stated conditions when it is "CLEAR TITLE SUBJECT TO CONDITIONS"; decline to certify only when it is "INSUFFICIENT DOCUMENTATION FOR FINAL TITLE CERTIFICATION". Never reach a different conclusion from the verdict given.
 
 START: <hr><div class="ph">PART VI — LEGAL OPINION</div>
+RESULT: open the opinion by stating, in capitals, exactly one of CLEAR / QUALIFIED / NOT ESTABLISHED, then the reasons and the conditions.
 CONSISTENCY: the opinion must agree with the alerts, the chain and the encumbrance status. Do not say that the chain is supported by registered deeds when those deeds were not produced — say what it rests on (the EC, the revenue record). Where a charge exists outside the EC, do not describe the property as free from encumbrances.
 
 END: after the legal opinion paragraph. Do NOT write the final recommendation — Part IX is generated separately.`
@@ -893,18 +904,20 @@ const textOf = (m: any, label: string): string => {
 // turn a misreading or an unlike-for-unlike comparison into a false alert.
 const COMPARE_RULES = `=== HOW TO COMPARE THE DOCUMENTS (applies to every part of the report) ===
 1. SOURCE OF EACH FILE. Each file's transcription begins with a SOURCE line. "DIGITAL" = the exact characters stored in the file. "SCANNED" = read off pictures of pages that are often Gujarati, faded or rotated: in such a file the spelling of a person's or firm's name, a scheme name, and individual digits MAY HAVE BEEN MISREAD by the reader. The EC and the Revenue Record data are registry data.
-2. A SCANNED READING THAT DIFFERS IS PRESUMED A MISREADING, NOT A DEFECT. Where a SCANNED file's reading of a name, firm, scheme, T.P. / plot / survey number or figure differs from the EC, the Revenue Record or a DIGITAL document speaking of the same deed, party or property — and the other identifiers agree (deed number, date, PAN, flat number, the other parties) — it is the same thing imperfectly read. Use the EC / digital value throughout the report. Do NOT call it a discrepancy, an inconsistency, a different party, an identity mismatch or a break in the chain, and do not quote the garbled variant. The same holds for two spellings of one party inside a single SCANNED file: never describe a scanned document as internally inconsistent on that ground. If the point matters to title, add at most ONE alert of LOW severity that the scanned copy is partly illegible and the names and figures in it are to be verified from the original. Readings marked "(?)" are uncertain and are treated the same way.
+2. A SCANNED READING THAT DIFFERS IS PRESUMED A MISREADING, NOT A DEFECT. Where a SCANNED file's reading of a name, firm, scheme, T.P. / plot / survey number or figure differs from the EC, the Revenue Record or a DIGITAL document speaking of the same deed, party or property — and the other identifiers agree (deed number, date, PAN, flat number, the other parties) — it is the same thing imperfectly read. Use the EC / digital value throughout the report. Do NOT call it a discrepancy, an inconsistency, a different party, an identity mismatch or a break in the chain, and do not quote the garbled variant. The same holds for two spellings of one party inside a single SCANNED file: never describe a scanned document as internally inconsistent on that ground. If the point matters to title, add at most ONE alert of LOW severity that the scanned copy is partly illegible and the names and figures in it are to be verified from the original. Readings marked "(?)" are uncertain and are treated the same way. Text that could not be read is written "ILLEGIBLE, verify from original". EXCEPTION — THE IDENTITY OF THE UNIT: where ANY document, scanned or not, gives a unit / flat number, floor, block, scheme name, plot number or unit area that differs from the subject property, do NOT call it a likely misreading. Raise a CRITICAL alert that quotes the exact reading and its page number, and direct that it be checked against the original.
 3. COMPARE LIKE WITH LIKE. A mutation entry carries three different dates: the date of the entry, the date it was certified, and the date of the deed or order it records. When another document states an "entry date", compare it ONLY with the entry date; compare deed dates with deed dates and order dates with order dates.
 4. FIGURES BELONG TO THE UNIT NAMED. An area or consideration printed in an EC row or a mutation entry belongs to the unit THAT row or entry names. A row, entry or deed about another unit is not evidence about the subject unit; two flats with identical figures are ordinarily the same flat type.
-5. REVENUE PROCEEDINGS. RTS appeals and revisions before the Deputy Collector, Collector or SSRD, and writ petitions arising from them, concern mutation entries. Report each accurately with its latest outcome shown on the record, and call for the papers needed to trace it. Do not invoke lis pendens or Section 52 of the Transfer of Property Act unless a suit or proceeding in which the right to the property itself is directly in question is shown to be pending. Where the subject or the outcome of a pending petition is not shown, say exactly that and call for the petition papers and present status. An order that the record shows was set aside, or was never given effect, is not reported as a subsisting defect. Severity follows what the documents actually show. For every stay or status-quo order state how long it was to run (until which date, hearing or decision) and whether a later order on the record appears to have ended it; where that cannot be told, write "present status to be confirmed".
+5. REVENUE PROCEEDINGS. RTS appeals and revisions before the Deputy Collector, Collector or SSRD, and writ petitions arising from them, concern mutation entries. Report each accurately with its latest outcome shown on the record, and call for the papers needed to trace it. For each case give its number, forum, parties, order date, effect and present status. Compare the date of every deed with the dates of the proceedings: a deed executed or registered while a proceeding about the land or its revenue entries was pending is flagged in a HIGH alert on lis pendens, naming the deed and the order it followed. Never state that a proceeding does not concern or affect title unless its petition papers were produced and examined — write "nature of the dispute to be confirmed from the petition papers". Where another advocate's search report says there is no litigation but the records show cases, flag it. Where the subject or the outcome of a pending petition is not shown, say exactly that and call for the petition papers and present status. An order that the record shows was set aside, or was never given effect, is not reported as a subsisting defect. Severity follows what the documents actually show. For every stay or status-quo order state how long it was to run (until which date, hearing or decision) and whether a later order on the record appears to have ended it; where that cannot be told, write "present status to be confirmed".
 6. PRODUCED OR ONLY REFERRED TO. A document is "produced" only if it is one of the FILES ACTUALLY PRODUCED. A document that is merely mentioned inside another document (a recital, another advocate's Title Search Report, a List of Documents, an EC row, a mutation entry) was NOT produced: call it "referred to but not produced". A document has the SAME status in every part of the report. A fact known only from the EC is stated "as per the EC", never "as per the Sale Deed" when that deed was not produced. Never say the chain is supported by registered deeds that were not produced.
-7. AREAS ARE NEVER MIXED. Never build one description of the unit out of area figures taken from different documents. State each figure with the document it comes from. Where the carpet area, the super built-up area or the undivided land share differs between documents, that is a CRITICAL alert; check whether the differing figures are those of ANOTHER unit in the mutation entries or the EC, and say so if they are. Check every converted area: 1 sq. yard = 0.836 sq. m. — never reverse the units, and flag a conversion that does not work out.
+7. AREAS ARE NEVER MIXED. Never build one description of the unit out of area figures taken from different documents. State each figure with the document it comes from. Where the carpet area, the super built-up area or the undivided land share differs between documents, that is a CRITICAL alert; check whether the differing figures are those of ANOTHER unit in the mutation entries or the EC, and say so if they are. Where the figures conflict, EVERY place that describes the property (the property description, the last bullet of the chain, the opinion) writes, in place of the area figures: "Area and undivided land share: see the area table; to be confirmed from the registered conveyance" — naming that conveyance by number where it is known. Always write a complete unit (sq. m., sq. yards); where the source itself is cut off, write "sq. (unit cut off in source)". Check every converted area: 1 sq. yard = 0.836 sq. m. — never reverse the units, and flag a conversion that does not work out.
 8. THREE DATES OF A MUTATION ENTRY. The Ground Truth gives "Date" (the date of the ENTRY), "Certified" (the certification date) and, in the Reason / Doc fields, the date of the ORDER or DEED the entry records. Keep them apart everywhere. Never give an order date or a deed date as the entry date. Where entry numbers and entry dates do not rise together, say so.
-9. REJECTED AND CANCELLED ENTRIES are part of the history. They are stated in the chain as rejected or cancelled, with what they tried to record and what their rejection means for the entries they concern. Where one entry contradicts another, say which and how.
-10. COMPANIES AND FIRMS. Where land passed through a company or a firm (for example brought in as capital of a partnership), check that it appears among the partners or signatories of the later deeds. If it does not, raise an alert asking for the retirement / reconstitution deed.
+9. REJECTED AND CANCELLED ENTRIES are part of the history. They are stated in the chain as rejected or cancelled, with what they tried to record and what their rejection means for the entries they concern. Where one entry contradicts another, say which and how — including an entry that says heirs or land were omitted from an earlier entry which already shows them, heirs who differ between entries, and any gap in how an owner acquired title.
+10. COMPANIES AND FIRMS. Where land passed through a company or a firm (for example brought in as capital of a partnership), check that it appears among the partners or signatories of the later deeds. If it does not, raise an alert asking for the retirement / reconstitution deed, and for the authority of the person who signed for the firm or company.
 11. ONE SPELLING. Spell each person, society, firm and lender the same way throughout the report. Where the sources spell a name differently, use one spelling and state the variants once, as a point to be verified.
-12. ENCUMBRANCES — TWO SEPARATE ANSWERS. The result of the EC is one thing; the overall encumbrance position is another. A charge that exists outside the EC (deposit of title deeds with a lender, a project loan, a lender named in any document without explanation) means the overall position is NEVER "clear", even when the EC shows no registered encumbrance. A List of Documents or letter from a lender proves a charge; its date is NOT the date of the loan unless a document says so. A loan already recited in an earlier deed existed by the date of that deed.
-13. THE OPINION, THE ALERTS, THE CHAIN AND THE ENCUMBRANCE STATUS MUST AGREE on names, dates, areas, the status of each document and the charges.
+12. ENCUMBRANCES — TWO SEPARATE ANSWERS. The result of the EC is one thing; the overall encumbrance position is another. A charge that exists outside the EC (deposit of title deeds with a lender, a project loan, a lender named in any document without explanation) means the overall position is NEVER "clear", even when the EC shows no registered encumbrance. A List of Documents or letter from a lender proves a charge; its date is NOT the date of the loan unless a document says so. A loan already recited in an earlier deed existed by the date of that deed. EXISTING LOAN — ONE SEQUENCE, used identically in the alerts, the opinion and the lists: obtain that lender's outstanding / foreclosure letter before disbursement; pay that lender directly; pay only the balance to the seller; then collect the No Due Certificate and the original deeds from that lender.
+13. THE OPINION, THE ALERTS, THE CHAIN AND THE ENCUMBRANCE STATUS MUST AGREE on names, the unit number, dates, deed numbers, areas, the status of each document, the charges and the status of each case. Where the sources themselves conflict, that conflict is an alert.
+14. SALE OF PART OF THE LAND. Where a part of the land was sold or separated, check the remaining area against EVERY document, including documents dated BEFORE that sale: a document that already gives the reduced area before the sale took place is flagged, asking whether its figure is before or after that sale.
+15. ONLY THIS CASE. Use only the documents of this case. Never carry over a fact, name or number from any other matter.
 `
 
 // ================================================================
@@ -1252,13 +1265,13 @@ export async function POST(req: NextRequest) {
             : ecState === 'not-ec' ? 'EC PROVIDED: NO — a file was tagged as EC but it is not an Encumbrance Certificate. State that the EC was not produced and require it before disbursement. Do NOT infer an EC from any other document.'
                 : ecState === 'error' ? 'EC PROVIDED: SCAN ERROR — the EC could not be read because of a technical error. State that EC verification could not be completed; do NOT say the property is free of encumbrance.'
                     : 'EC PROVIDED: NO — no Encumbrance Certificate was produced. State that plainly and require it before disbursement. Do NOT infer an EC from any other document.'
-        const ecGT = ['=== EC GROUND TRUTH (the ONLY source for the encumbrance position) ===', ecStateLine,
+        const ecGT = ['=== EC GROUND TRUTH (the ONLY source for REGISTERED encumbrances. It is the EC RESULT, not the overall position: charges outside the EC are a separate matter — comparison rule 12) ===', ecStateLine,
             'EC App No: ' + (ecMetas.map(m => m.ec_app_number).join(', ') || 'NOT PROVIDED'),
             'EC Date: ' + (ecMetas.map(m => m.ec_date).join(' | ') || 'NOT PROVIDED'),
             'EC Period: ' + (ecMetas.map(m => m.ec_from + ' to ' + m.ec_to).join(' | ') || 'NOT PROVIDED'),
             'EC Rows: ' + ecRows.length,
             ...(ecRows.some((r: any) => r.area) ? ['Areas printed in the EC rows (these come from the registered documents themselves — where another document gives a different area for the same unit, state both and say the registered deed governs): ' + ecRows.filter((r: any) => r.area).map((r: any) => str(r.col1_type, 60) + ' No.' + str(r.col6_deed_no, 40) + ' dated ' + str(r.col5_date, 20) + ': ' + str(r.area, 200)).join(' | ')] : []),
-            'Status: ' + (ecRead ? lc.status : 'NOT DETERMINED — no EC was read'),
+            'EC result (EC rows only — never call this the overall status): ' + (ecRead ? lc.status : 'NOT DETERMINED — no EC was read'),
             'Summary: ' + (ecRead ? lc.summary : 'Encumbrance position not verified'),
             'Active: ' + (lc.active.length === 0 ? 'NONE' : lc.active.map(x => x.lender + ' Deed:' + x.deed_no + ' Date:' + x.date).join(' | ')),
             'Released: ' + (lc.released.length === 0 ? 'NONE' : lc.released.map(x => x.lender + ' RELEASED vide Deed No.' + x.release_deed_no + ' dated ' + x.release_date).join(' | ')),
@@ -1271,7 +1284,7 @@ export async function POST(req: NextRequest) {
         const ecCrossVerifyLine = 'EC for cross-verification only — E-Application No.: ' +
             (ecMetas.map(m => m.ec_app_number).join(', ') || 'NOT PROVIDED') +
             ' | Period: ' + (ecMetas.map(m => m.ec_from + ' to ' + m.ec_to).join(' | ') || 'NOT PROVIDED') +
-            ' | Overall encumbrance status: ' + lc.status +
+            ' | EC result (EC rows only, not the overall position): ' + lc.status +
             '. Use this ONLY to write the single closing sentence; do NOT create chain paragraphs from it.'
 
         let revGT = ''
@@ -1397,10 +1410,13 @@ export async function POST(req: NextRequest) {
         const analysis = metaText + '\n\n' + analysisText
 
         const ecTbl = buildECTable(ecRows, lc)
-        const lcSection = buildLifecycleSection(lc)
+        const enc = encumbranceStatus(lc, ecRead, meta.chargesOutsideEc)
+        const lcSection = buildLifecycleSection(lc, enc)
         // `verdict` stays in the legacy code vocabulary for the DB and the dashboards.
         // `verdictLabel` is what the report itself prints, in the master spec's exact wording.
-        const verdict = gateVerdict(verdictCode || 'PENDING', lc, ecRead, !!revData)
+        // (a charge outside the EC is weighed just below, once the META block's list of charges is read)
+        const gated = gateVerdict(verdictCode || 'PENDING', lc, ecRead, !!revData)
+        const verdict = gated === 'CLEAR' && encumbranceStatus(lc, ecRead, meta.chargesOutsideEc).unreleased.length > 0 ? 'CLEAR SUBJECT TO' : gated
         const verdictLabel = VERDICT_LABEL[verdict] || VERDICT_LABEL['PENDING']
 
         // Three genuinely different scenarios, each needs its own honest message —
@@ -1513,7 +1529,7 @@ export async function POST(req: NextRequest) {
             // is what dropped documents from Part III and detail from Parts IV-VI.
             safeStep3('Part III — documents', ask({ model: M.write, effort: 'low', max_tokens: 5000, shared: CASE_FILE, system: USE_CASE_FILE + S3A, messages: [{ role: 'user', content: ctx }] })),
             safeStep3('Part IV — chain', ask({ model: M.write, max_tokens: 8000, shared: CASE_FILE, system: USE_CASE_FILE + S3B, messages: [{ role: 'user', content: ctxS3B }] })),
-            safeStep3('Part V — alerts', ask({ model: M.write, max_tokens: 4000, shared: CASE_FILE, system: USE_CASE_FILE + S3C2, messages: [{ role: 'user', content: ctx + '\n\n=== EC DATA (source for encumbrance-related alerts) ===\n' + ecTbl + '\n' + lcSection }] })),
+            safeStep3('Part V — alerts', ask({ model: M.write, effort: 'low', max_tokens: 8000, shared: CASE_FILE, system: USE_CASE_FILE + S3C2, messages: [{ role: 'user', content: ctx + '\n\n=== EC DATA (source for encumbrance-related alerts) ===\n' + ecTbl + '\n' + lcSection }] })),
             safeStep3('Part VI — legal opinion', ask({ model: M.write, effort: 'low', max_tokens: 4500, shared: CASE_FILE, system: USE_CASE_FILE + S3D1, messages: [{ role: 'user', content: ctx + '\n\nVERDICT: ' + verdictLabel }] })),
             safeStep3('Parts VII-IX', ask({ model: M.write, effort: 'low', max_tokens: 5000, shared: CASE_FILE, system: USE_CASE_FILE + S3D2, messages: [{ role: 'user', content: ctx + '\n\nVERDICT: ' + verdictLabel }] }))
         ])
@@ -1617,23 +1633,16 @@ export async function POST(req: NextRequest) {
                     ' for the search period ' + esc(m.ec_from || 'not stated') + ' to ' + esc(m.ec_to || 'not stated') +
                     ', issued by the Inspector General of Registration, Revenue Department, Government of Gujarat.').join(' ') + ' ' + nTx + '.'
                 : nTx + ' of the Encumbrance Certificate produced. The E-Application number and search period were not legible in the copy produced.'
-        // The EC result and the overall position are two answers. A charge outside the EC (title deeds
-        // deposited with a lender, a project loan) keeps the overall position from being clear.
-        const outside = String(meta.chargesOutsideEc || '').split(';;').map(x => x.trim()).filter(x => x && !/^none\.?$/i.test(x))
-        const ecResult = !ecRead ? 'EC: not verified.' : lc.active.length > 0 ? 'EC: registered encumbrance subsisting.' : 'EC: NIL registered encumbrance subsisting.'
-        const encStatus = '<p><strong>Encumbrance status.</strong> ' + ecResult + ' Overall: ' +
-            (outside.length > 0 ? 'NOT CLEAR, charges outside EC pending release:</p><ol>' + outside.map(x => '<li>' + esc(normTerms(x)) + '</li>').join('') + '</ol>'
-                : (!ecRead || lc.active.length > 0 ? 'NOT CLEAR.' : 'no charge outside the EC was noted in the documents produced.') + '</p>')
         const ecBlock = '<div class="sph">Details of Encumbrance Certificate (EC)</div><p>' + ecHead + '</p>' +
-            (ecRows.length > 0 ? ecTbl + lcSection : '') + encStatus
+            (ecRows.length > 0 ? ecTbl + lcSection : '<table class="mt">' + encRows(enc) + '</table>')
         console.log('EC BLOCK: rows=' + ecRows.length + ' certificates=' + ecMetas.length + ' state=' + ecState + ' status=' + lc.status)
 
         // Areas of the subject unit, each with the document it comes from — never merged into one figure.
-        const areaRows = String(meta.areaTable || '').split(';;').map(x => x.split('|').map(c => c.trim())).filter(c => c.length >= 4 && c[0])
+        const areaRows = String(meta.areaTable || '').split(';;').map(x => x.split('|').map(c => c.trim())).filter(c => c.length >= 5 && c[0])
         const areaBlock = areaRows.length === 0 ? '' :
             '<p><strong>Area of the unit as stated in each document:</strong></p>' +
-            '<table class="ec-tbl"><tr><th>Source</th><th>Carpet area</th><th>Super built-up area</th><th>Undivided land share</th></tr>' +
-            areaRows.map(c => '<tr>' + [c[0], c[1], c[2], c.slice(3).join(' | ')].map(v => '<td>' + esc(normTerms(v)) + '</td>').join('') + '</tr>').join('') + '</table>'
+            '<table class="ec-tbl"><tr><th>Source</th><th>Unit as written</th><th>Carpet area</th><th>Built-up / super built-up area</th><th>Undivided land share</th></tr>' +
+            areaRows.map(c => '<tr>' + [c[0], c[1], c[2], c[3], c.slice(4).join(' | ')].map(v => '<td>' + esc(normTerms(v)) + '</td>').join('') + '</tr>').join('') + '</table>'
         const part2 =
             '<hr><div class="ph">PART II — PROPERTY DESCRIPTION ALONG WITH BOUNDARIES</div>' +
             '<div class="prop-para">' + finalPropDesc + '</div>' +
@@ -1668,6 +1677,7 @@ export async function POST(req: NextRequest) {
                 if (!ecRead) return { ...c, ok: false, reason: ecState === 'not-ec' ? 'The file added as the EC is not an Encumbrance Certificate.' : ecState === 'error' ? 'The Encumbrance Certificate could not be read.' : 'No Encumbrance Certificate was provided.' }
                 if (lc.active.length > 0) return { ...c, ok: false, reason: 'Subsisting charge: ' + lc.active.map(a => a.lender + ', Mortgage Deed No. ' + (a.deed_no || 'not stated') + (a.date ? ' dated ' + a.date : '')).join('; ') + '. No release found.' }
             }
+            if (c.key === 'ENCUMBRANCE' && enc.unreleased.length > 0) return { ...c, ok: false, reason: 'Charge outside the EC pending release: ' + enc.unreleased.join('; ').slice(0, 400) }
             if (c.key === 'REVENUE' && !revData) return { ...c, ok: false, reason: 'No revenue record (7/12 / mutation entries) was read.' }
             return { ...c, reason: str(c.reason, 500) }
         })
@@ -1675,7 +1685,7 @@ export async function POST(req: NextRequest) {
             verdict, verdictLabel, checks,
             established: checks.filter(c => c.ok === true).length, total: checks.length,
             conditions: parsedChecks.conditions.slice(0, 30).map(x => str(x, 400)),
-            encumbrance: { status: ecRead ? lc.status : 'NOT DETERMINED', active: lc.active.length, released: lc.released.length },
+            encumbrance: { status: ecRead ? lc.status : 'NOT DETERMINED', active: lc.active.length, released: lc.released.length, overall: enc.overall, outside: enc.unreleased.length },
             ecRows: ecRows.length, mutationEntries: validNondh.size,
             alerts: parseAlerts(p3),
         }
