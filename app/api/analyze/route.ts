@@ -13,7 +13,7 @@ import { serverSupabase, quotaError } from '@/lib/supabaseServer'
 import { replyUsd, isModelOption } from '@/lib/costing'
 import {
     type ECRow, type Charge, type LC, runLC, buildLC, applyRelease, parseVerdict, parseJSON,
-    mergeByKey, mergeECRows, entryKey, sortEntries, dateKey, normNo, subjectUnit, aboutAnotherUnit, flagUnknownNondh, parseChecks, esc, safeHtml, dropPlaceholderDocs, parseAlerts, unverifiedNumbers,
+    mergeByKey, mergeECRows, entryKey, sortEntries, dateKey, normNo, subjectUnit, aboutAnotherUnit, flagUnknownNondh, parseChecks, esc, safeHtml, dropPlaceholderDocs, parseAlerts, unverifiedNumbers, mergeEntries,
 } from '@/lib/titleLogic'
 
 const AI = new Anthropic()
@@ -144,13 +144,13 @@ function buildLifecycleSection(lc: LC): string {
 // ================================================================
 // CSS
 // ================================================================
-const CSS = `*{margin:0;padding:0;box-sizing:border-box}body{font-family:'Georgia','Times New Roman',serif;font-size:13px;line-height:1.9;color:#1a1a1a;max-width:920px;margin:0 auto;padding:48px 60px}.hdr{border-bottom:3px solid #1B3A6B;padding-bottom:18px;margin-bottom:18px;display:flex;justify-content:space-between}.firm{font-size:22px;font-weight:bold;color:#1B3A6B}.sub{font-size:11px;color:#555;margin-top:2px}.hdr-right{text-align:right;font-size:12px;line-height:2}.rtitle{font-size:14px;font-weight:bold;text-align:center;text-decoration:underline;text-transform:uppercase;margin:16px 0 4px}hr{border:none;border-top:1px solid #ccc;margin:16px 0}.ph{font-size:12px;font-weight:bold;text-transform:uppercase;margin:22px 0 10px;background:#1B3A6B;color:#fff;padding:7px 14px}.sph{font-size:12px;font-weight:bold;color:#1B3A6B;margin:14px 0 6px;border-left:4px solid #1B3A6B;padding-left:10px;text-transform:uppercase}.mt{width:100%;margin-bottom:10px;border-collapse:collapse}.mt td{font-size:12px;padding:5px 4px;vertical-align:top;border-bottom:1px solid #f0f0f0}.mt td:first-child{width:260px;color:#555}.mt td:nth-child(2){width:14px}.mt td:last-child{font-weight:500}p{margin-bottom:10px;text-align:justify}.prop-para{background:#f7f9fc;border-left:4px solid #1B3A6B;padding:12px 16px;margin:10px 0 14px;font-style:italic}.di{margin-bottom:16px;padding-bottom:12px;border-bottom:1px dotted #ddd}.dn{font-weight:bold}.ib{margin-bottom:18px;padding:12px 16px;border-left:4px solid #e5e7eb;background:#fafafa}.sh{display:inline-block;background:#b91c1c;color:#fff;font-size:10px;font-weight:bold;padding:2px 10px;margin-bottom:6px}.sm{display:inline-block;background:#b45309;color:#fff;font-size:10px;font-weight:bold;padding:2px 10px;margin-bottom:6px}.sl{display:inline-block;background:#1d4ed8;color:#fff;font-size:10px;font-weight:bold;padding:2px 10px;margin-bottom:6px}.it{font-weight:bold;font-size:13px;margin-bottom:6px}.sg{font-weight:bold;font-style:italic;color:#1B3A6B}ol,ul{padding-left:22px;margin-bottom:10px}ol li,ul li{margin-bottom:8px}ul.chain{padding-left:20px;margin:10px 0}ul.chain li{margin-bottom:10px;text-align:justify;line-height:1.9}table.ec-tbl{width:100%;border-collapse:collapse;margin:10px 0;font-size:11px}table.ec-tbl th{background:#1B3A6B;color:#fff;padding:6px 8px;text-align:left;font-size:10px}table.ec-tbl td{border:1px solid #ddd;padding:6px 8px;vertical-align:top}table.ec-tbl tr:nth-child(even){background:#f7f9fc}.ec-rel{color:#15803d;font-weight:bold}.ec-act{color:#b91c1c;font-weight:bold}.vc{margin-top:20px;padding:14px 18px;border:2px solid #15803d;background:#f0fdf4}.vs{margin-top:20px;padding:14px 18px;border:2px solid #b45309;background:#fffbeb}.vnc{margin-top:20px;padding:14px 18px;border:2px solid #b91c1c;background:#fff5f5}.vt{font-size:13px;font-weight:bold;text-transform:uppercase;margin-bottom:6px}.final-rec{margin-top:22px;padding:18px 22px;border:3px solid #1B3A6B;background:#EFF3FB}.fr-title{font-size:11px;font-weight:bold;color:#1B3A6B;margin-bottom:8px;text-transform:uppercase}.fr-value{font-size:16px;font-weight:bold;color:#1B3A6B}.sigrow{margin-top:50px;display:flex;justify-content:space-between}.sigbox{text-align:center}.sigline{width:200px;border-bottom:1px solid #1a1a1a;margin:0 auto 6px;height:40px}.ftr{margin-top:36px;border-top:1px solid #ccc;padding-top:14px;font-size:11px;color:#666;text-align:center}.disc{margin-top:10px;font-size:10px;color:#999;text-align:justify}.wm{font-size:10px;color:#bbb;text-align:center;margin-top:8px;letter-spacing:2px;text-transform:uppercase}@media print{body{padding:30px 40px}.ib{page-break-inside:avoid}}`
+const CSS = `*{margin:0;padding:0;box-sizing:border-box}body{font-family:'Georgia','Times New Roman',serif;font-size:13px;line-height:1.9;color:#1a1a1a;max-width:920px;margin:0 auto;padding:48px 60px}.hdr{border-bottom:3px solid #1B3A6B;padding-bottom:18px;margin-bottom:18px;display:flex;justify-content:space-between}.firm{font-size:22px;font-weight:bold;color:#1B3A6B}.sub{font-size:11px;color:#555;margin-top:2px}.hdr-right{text-align:right;font-size:12px;line-height:2}.rtitle{font-size:14px;font-weight:bold;text-align:center;text-decoration:underline;text-transform:uppercase;margin:16px 0 4px}hr{border:none;border-top:1px solid #ccc;margin:16px 0}.ph{font-size:12px;font-weight:bold;text-transform:uppercase;margin:22px 0 10px;background:#1B3A6B;color:#fff;padding:7px 14px}.sph{font-size:12px;font-weight:bold;color:#1B3A6B;margin:14px 0 6px;border-left:4px solid #1B3A6B;padding-left:10px;text-transform:uppercase}.mt{width:100%;margin-bottom:10px;border-collapse:collapse}.mt td{font-size:12px;padding:5px 4px;vertical-align:top;border-bottom:1px solid #f0f0f0}.mt td:first-child{width:260px;color:#555}.mt td:nth-child(2){width:14px}.mt td:last-child{font-weight:500}p{margin-bottom:10px;text-align:justify}.prop-para{background:#f7f9fc;border-left:4px solid #1B3A6B;padding:12px 16px;margin:10px 0 14px;font-style:italic}.di,.dr{margin-bottom:16px;padding-bottom:12px;border-bottom:1px dotted #ddd}.dn{font-weight:bold}.ib{margin-bottom:18px;padding:12px 16px;border-left:4px solid #e5e7eb;background:#fafafa}.sh{display:inline-block;background:#b91c1c;color:#fff;font-size:10px;font-weight:bold;padding:2px 10px;margin-bottom:6px}.sm{display:inline-block;background:#b45309;color:#fff;font-size:10px;font-weight:bold;padding:2px 10px;margin-bottom:6px}.sl{display:inline-block;background:#1d4ed8;color:#fff;font-size:10px;font-weight:bold;padding:2px 10px;margin-bottom:6px}.it{font-weight:bold;font-size:13px;margin-bottom:6px}.sg{font-weight:bold;font-style:italic;color:#1B3A6B}ol,ul{padding-left:22px;margin-bottom:10px}ol li,ul li{margin-bottom:8px}ul.chain{padding-left:20px;margin:10px 0}ul.chain li{margin-bottom:10px;text-align:justify;line-height:1.9}table.ec-tbl{width:100%;border-collapse:collapse;margin:10px 0;font-size:11px}table.ec-tbl th{background:#1B3A6B;color:#fff;padding:6px 8px;text-align:left;font-size:10px}table.ec-tbl td{border:1px solid #ddd;padding:6px 8px;vertical-align:top}table.ec-tbl tr:nth-child(even){background:#f7f9fc}.ec-rel{color:#15803d;font-weight:bold}.ec-act{color:#b91c1c;font-weight:bold}.vc{margin-top:20px;padding:14px 18px;border:2px solid #15803d;background:#f0fdf4}.vs{margin-top:20px;padding:14px 18px;border:2px solid #b45309;background:#fffbeb}.vnc{margin-top:20px;padding:14px 18px;border:2px solid #b91c1c;background:#fff5f5}.vt{font-size:13px;font-weight:bold;text-transform:uppercase;margin-bottom:6px}.final-rec{margin-top:22px;padding:18px 22px;border:3px solid #1B3A6B;background:#EFF3FB}.fr-title{font-size:11px;font-weight:bold;color:#1B3A6B;margin-bottom:8px;text-transform:uppercase}.fr-value{font-size:16px;font-weight:bold;color:#1B3A6B}.sigrow{margin-top:50px;display:flex;justify-content:space-between}.sigbox{text-align:center}.sigline{width:200px;border-bottom:1px solid #1a1a1a;margin:0 auto 6px;height:40px}.ftr{margin-top:36px;border-top:1px solid #ccc;padding-top:14px;font-size:11px;color:#666;text-align:center}.disc{margin-top:10px;font-size:10px;color:#999;text-align:justify}.wm{font-size:10px;color:#bbb;text-align:center;margin-top:8px;letter-spacing:2px;text-transform:uppercase}@media print{body{padding:30px 40px}.ib{page-break-inside:avoid}}`
 
 function buildReport(refNo: string, appId: string, today: string, bankName: string, loanType: string, body: string): string {
     return '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Legal Scrutiny Report</title><style>' + CSS + '</style></head><body><div class="hdr"><div><div class="firm">TITLEMATRIXAI</div><div class="sub">support@titlematrixai.com | www.titlematrixai.com</div></div><div class="hdr-right"><div><strong>Reference No.:</strong> ' + esc(refNo) + '</div><div><strong>Application ID:</strong> ' + esc(appId) + '</div><div><strong>Report Date:</strong> ' + today + '</div><div><strong>Bank:</strong> ' + esc(bankName) + '</div></div></div><div class="rtitle">LEGAL SCRUTINY REPORT — ' + esc(loanType) + '</div><hr>' + body + '<hr><div class="sigrow"><div class="sigbox"><div class="sigline"></div><div style="font-size:11px;font-weight:bold;">TITLEMATRIXAI</div><div style="font-size:10px;color:#666;">Date: ' + today + '</div></div><div class="sigbox"><div class="sigline"></div><div style="font-size:11px;font-weight:bold;">Authorised Signatory</div><div style="font-size:10px;color:#666;">' + esc(bankName) + '</div></div></div><div class="ftr">Generated by TITLEMATRIXAI | support@titlematrixai.com<div class="disc">DISCLAIMER: This Report is prepared exclusively for ' + esc(bankName) + ' for Application ID ' + esc(appId) + '. Based solely on documents produced. Does not constitute a guarantee of title.</div><div class="wm">TITLEMATRIXAI — CONFIDENTIAL — FOR BANK USE ONLY</div></div></body></html>'
 }
 
-function parseMeta(t: string) { const b = t.match(/---META---\s*([\s\S]*?)---END META---/i)?.[1] || ''; const g = (k: string) => b.match(new RegExp('^' + k + ':\\s*(.+)$', 'mi'))?.[1]?.trim() || ''; return { applicant: g('APPLICANT'), applicantAddress: g('APPLICANT_ADDRESS'), coApplicant: g('CO_APPLICANT'), coApplicantAddress: g('CO_APPLICANT_ADDRESS'), mortgagor: g('MORTGAGOR'), mortgagorAddress: g('MORTGAGOR_ADDRESS'), propertyDescription: g('PROPERTY_DESCRIPTION'), propertyBoundaries: g('PROPERTY_BOUNDARIES'), currentOwner: g('CURRENT_OWNER'), constitution: g('CONSTITUTION'), modeOfAcquisition: g('MODE_OF_ACQUISITION'), registrationDetails: g('REGISTRATION_DETAILS') } }
+function parseMeta(t: string) { const b = t.match(/---META---\s*([\s\S]*?)---END META---/i)?.[1] || ''; const g = (k: string) => b.match(new RegExp('^' + k + ':\\s*(.+)$', 'mi'))?.[1]?.trim() || ''; return { applicant: g('APPLICANT'), applicantAddress: g('APPLICANT_ADDRESS'), coApplicant: g('CO_APPLICANT'), coApplicantAddress: g('CO_APPLICANT_ADDRESS'), mortgagor: g('MORTGAGOR'), mortgagorAddress: g('MORTGAGOR_ADDRESS'), propertyDescription: g('PROPERTY_DESCRIPTION'), propertyBoundaries: g('PROPERTY_BOUNDARIES'), currentOwner: g('CURRENT_OWNER'), constitution: g('CONSTITUTION'), modeOfAcquisition: g('MODE_OF_ACQUISITION'), registrationDetails: g('REGISTRATION_DETAILS'), sellerType: g('SELLER_TYPE').toUpperCase(), areaTable: g('AREA_TABLE'), chargesOutsideEc: g('CHARGES_OUTSIDE_EC') } }
 
 // Internal verdict CODES stay exactly as they were — the dashboard, reports list and the
 // `reports.verdict` column all filter on 'CLEAR' / 'CLEAR SUBJECT TO' / 'NOT CLEAR' / 'PENDING'.
@@ -344,6 +344,9 @@ Keep only the unit word that actually applies (Flat / Unit / Shop / Plot / Sub P
 If any individual area component (Balcony/Wash/UPS) is not applicable or not found in documents, omit that specific clause naturally rather than leaving a blank.
 IN THIS FIELD ONLY, write "out of" wherever the source says "paiki" — e.g. "Survey No. 288 Paiki" becomes "Survey No. 288 out of". (In the Part IV narrative "paiki" is kept exactly as the source states it.)]
 PROPERTY_BOUNDARIES: [East (Purva): | West (Pashchim): | North (Uttar): | South (Dakshin): — take them from the LATEST provided deed. In a BUILDER PURCHASE case take them from the Allotment Letter / Agreement for Sale / Draft Sale Deed executed in favour of the proposed purchaser instead. Check every document including annexures. All four are mandatory.]
+SELLER_TYPE: [exactly one word — BUILDER if the party selling to the Proposed Purchaser is the builder / developer of the scheme; INDIVIDUAL if it is an owner who earlier bought the unit; UNKNOWN if the documents do not show a sale to the Proposed Purchaser.]
+AREA_TABLE: [ONE line. Every document or record that states an area for the SUBJECT UNIT, in this exact form, entries separated by " ;; ":  source document or EC row or Mutation Entry, with its number and date | carpet area | super built-up area | undivided land share. Write "not stated" for a figure that source does not give. Copy the figures exactly — do NOT reconcile, average or choose between them.]
+CHARGES_OUTSIDE_EC: [ONE line. Every charge, loan or lender that appears in ANY document but is NOT a registered encumbrance in the EC — deposit of title deeds, a project loan, a lender named without explanation — entries separated by " ;; ":  lender (one spelling) — nature of the charge — the document that shows it — released or not. Write NONE if there is none.]
 ---END META---
 
 LANGUAGE RULE — ABSOLUTE, NO EXCEPTIONS:
@@ -363,7 +366,7 @@ PERMANENT RULES — NEVER BREAK:
 NON-NEGOTIABLE PRINCIPLES (apply to everything you produce):
 - Never assume facts. Never create facts. Never invent ownership, dates, survey numbers or legal events.
 - Never certify title continuity where documentary support is missing. Never suppress an adverse finding.
-- Keep these four apart and never blend them: VERIFIED FACTS (Part IV) | MISSING INFORMATION (Parts VI/VII) | LEGAL ISSUES (the Alerts) | LEGAL CONCLUSIONS (Part V).
+- Keep these four apart and never blend them: VERIFIED FACTS (Part IV) | MISSING INFORMATION (Parts VII/VIII) | LEGAL ISSUES (Part V) | LEGAL CONCLUSIONS (Parts VI and IX).
 - Confidence tiers, used exactly as named: MEDIUM CONFIDENCE = supported by a registered document AND a government record AND the EC AND the revenue record. LOW CONFIDENCE = supported by a single document only. NO CONFIDENCE = unsupported. There is no "HIGH" tier.
 - TITLE CERTIFICATION RULE: certify an UNCONDITIONAL clear title ONLY when ownership, title continuity, encumbrance position, revenue reconciliation and mortgageability are ALL established. Where ownership and continuity are established but one of the others is still open, certify SUBJECT TO that condition. Where title itself cannot be certified (see THE THREE VERDICTS below), the report must state exactly: INSUFFICIENT DOCUMENTATION FOR FINAL TITLE CERTIFICATION.
 - Revenue entries are CORROBORATIVE evidence, never conclusive proof of title. Revenue records are not mandatory for reconstruction where other produced documents establish the position; equally, a certified mutation entry does not require a matching deed, nor a deed a matching mutation entry.
@@ -407,12 +410,12 @@ ENTRY COVERAGE: The Revenue Record Ground Truth lists the Mutation/FERFAR entrie
 EC ANALYSIS FORMAT (exactly like this):
 EC bearing E-Application No. [APP_NO] dated [DATE] for search period [FROM] to [TO] issued by Inspector General of Registration, Revenue Department, Government of Gujarat. [N] registered transactions found on row-by-row examination.
 
-PART V LEGAL OPINION (standard certifying language, to be used only when the title genuinely is clear):
+PART VI LEGAL OPINION (standard certifying language, to be used only when the title genuinely is clear):
 "On perusal of the copies of documents referred to herein above, which I believe to be true and genuine and on examination of the entire chain of the documents and what is stated herein above, I do hereby certify that the right, title and interest of [CURRENT OWNER] in respect of the property described hereinabove are covered with all respective Title Deeds the above referred property is legal, clear, marketable, free from anomalies, valid and after the execution and registration of Sale Deed unto and in favour of [APPLICANT], He/She/They will have legal, clear, marketable, free from anomalies, valid and binding on the Mortgagor and a valid Registered Mortgage can be created, beyond reasonable doubt.
 The said immovable property is enforceable under SARFAESI Act, and further no permission for creation of mortgage is required to be obtained from any government authority.
 The property can be accepted by the way of SECURITY for the loan/advances granted or to be granted and a valid Equitable/Registered Mortgage can be created over the said property in favour of your bank."
 
-MORTGAGEABILITY (Part V): classify the property as exactly one of — Mortgageable / Conditionally Mortgageable / Not Mortgageable — and state the lending risk on the two permitted tiers: MODERATE or LOW. Keep the reasoning short and summarised, not exhaustive prose.
+MORTGAGEABILITY (Part VI): classify the property as exactly one of — Mortgageable / Conditionally Mortgageable / Not Mortgageable — and state the lending risk on the two permitted tiers: MODERATE or LOW. Keep the reasoning short and summarised, not exhaustive prose.
 
 ENCUMBRANCE SOURCE RULE: the encumbrance position (which charges are active, which are released) is
 taken ONLY from the EC GROUND TRUTH block, which is built solely from the file the user uploaded
@@ -526,9 +529,14 @@ omit it because you are unsure what to call it.
 ORDER: chronological — earliest document first, latest last. Never randomised. A document whose
 date cannot be determined goes LAST — ordering must never cause a document to be dropped.
 
+AFTER the produced documents, add ONE more list — the documents that are only REFERRED TO in the produced files (in a recital, a Title Search Report, a List of Documents, an EC row, a mutation entry) and matter to the title, but were not themselves produced. This is the ONLY place where such a document may appear in Part III:
+<div class="sph">Referred to but not produced</div>
+<div class="dr"><p><span class="dn">1.</span> [document type, number and date] — referred to in [the produced document that mentions it].</p></div>
+One <div class="dr"> per document, each once. If there is none, leave this whole list out, heading included.
+
 START: <hr><div class="ph">PART III — DESCRIPTION OF DOCUMENTS VERIFIED / SCRUTINIZED</div>
 <p>The following documents have been produced for examination and scrutiny:</p>
-END: after the last document entry.`
+END: after the last entry.`
 
 // ================================================================
 // STEP 3B — PART IV — CHRONOLOGICAL TITLE CHAIN (house-format writer)
@@ -607,32 +615,34 @@ ABSOLUTE RULES:
 - NEVER invent a Mutation Entry number. Only the numbers listed in the Revenue Record Ground Truth's VALID NONDH list may follow the words "Mutation Entry No.".
 - A NOC, Development Permission, RERA certificate, Environment Clearance, court order or bare deed is NOT a mutation entry — it gets its OWN bullet WITHOUT any "Mutation Entry No.".
 - Each event appears EXACTLY ONCE. Never repeat an entry, and never list entry numbers in a summary sentence.
-- ORDER: the Ground Truth lists the mutation entries ALREADY SORTED oldest to newest. Keep them in exactly that order and slot the non-mutation events (orders, NOCs, permissions, deeds) between them by date. Never move an older entry later, and never skip the early entries — the oldest history is what establishes the root of title.
+- ORDER: arrange the bullets by the date of the DEED, ORDER or EVENT itself, earliest first. A mutation entry stands where the deed or order it records stands; an entry that records no dated deed or order stands at its entry date. Never place an older deed after a later one, and never skip the early entries — the oldest history is what establishes the root of title.
+- DATES OF A MUTATION ENTRY: after "Mutation Entry No. [NO] dated" write the ENTRY date (the Ground Truth's "Date"). Give the order / deed date inside the sentence as the date of that order or deed, and the certification date after "certified ... on dated". Never write an order date or a deed date as the entry date.
 - If a Sale Deed, a Mutation entry and an EC row describe the SAME transfer, that is ONE event = ONE bullet.
 - Never assume or create facts. If a fact is not in the documents, leave it out or write NOT PROVIDED FOR VERIFICATION.
 - Keep areas/units exactly as given. Keep "paiki" exactly as it appears in the source (as in the example above).
-- CERTIFICATION STATUS (each Ground Truth entry carries "Status:"): only CERTIFIED, ownership-relevant entries belong in this narrative. A purely administrative entry stays out. An entry that is Rejected / Cancelled / Disputed / Pending / Uncertified must NOT be narrated here as if it moved title — it is reported in Part V (Alerts) instead. "Status: not stated" means only that the status column could not be read: it is NOT the same as Uncertified — narrate that entry normally and simply leave out the "A note to this entry has been certified" sentence. Never drop an entry because its status is not stated. Revenue entries are corroborative evidence, never conclusive proof of title.
+- CERTIFICATION STATUS (each Ground Truth entry carries "Status:"): a CERTIFIED entry is narrated in the usual pattern. An entry that is Rejected or Cancelled IS included, at its place in date order, in this pattern: "Thereafter, Mutation Entry No. [NO] dated [DD.MM.YYYY] was made to record [what it sought to record]; the said entry was rejected / cancelled[ on dated [DD.MM.YYYY]][ by / pursuant to (order)], and therefore [what that means for the entry or title it concerned]." — never narrate it as if it moved title. A Disputed, Pending or Uncertified entry is likewise included and stated as such. Where an entry contradicts, corrects or cancels another entry, name that other entry. A purely administrative entry stays out. "Status: not stated" means only that the status column could not be read: narrate the entry without the certification sentence.
 - Do NOT require every mutation entry to have a matching deed, or every deed to have a matching mutation entry. Reconstruct from the best available evidence.
 
 START: <hr><div class="ph">PART IV — CHRONOLOGICAL TITLE CHAIN AND HISTORY OF PROPERTY</div>
 END: after the closing </ul>. The EC details (the sub-heading and the row-by-row table) are emitted by the system and follow your output — do not write them yourself, and write no summary or closing paragraph after the list.`
 
 // ================================================================
-// STEP 3C2 — ALERTS. Shown on the report page of the app (under Summary); NOT printed in the report.
+// STEP 3C2 — PART V (ALERTS). Printed in the report and also shown on the report page (summary.alerts).
 // This used to share a call with the EC narrative, the regulatory table and the title-chain
 // summary. Those three sections were dropped from the report, so only the alerts remain.
 // ================================================================
-const S3C2 = `Generate HTML for the ALERTS ONLY. Formal English, NEVER Gujarati script.
+const S3C2 = `Generate HTML for PART V — ALERTS ONLY. Formal English, NEVER Gujarati script.
 ${FIDELITY}
-Write nothing before the ALERTS header and nothing after the last alert. The Part IV EC details
+Write nothing before the PART V header and nothing after the last alert. The Part IV EC details
 (sub-heading and row-by-row table) are emitted by the system — do not write or repeat them, and do
 not add any regulatory-compliance table or title-chain summary of your own.
 
 CORE RULE: Never assume facts. Never create facts. Never suppress an adverse finding.
 
-<hr><div class="ph">ALERTS</div>
+<hr><div class="ph">PART V — ALERTS</div>
 [Each alert, most severe first, as concise standalone text with NO surrounding commentary — no preamble, no closing remark. Format:
-CRITICAL/HIGH: <div class="ib"><div><span class="sh">CRITICAL</span></div><div class="it">N. [Title]</div><p>[2-3 sentences with exact deed/entry numbers]</p><p><span class="sg">Direction:</span> [action required]</p></div>
+CRITICAL/HIGH: <div class="ib"><div><span class="sh">CRITICAL</span></div><div class="it">N. [Title]</div><p>[the finding — 2-3 sentences with exact deed/entry numbers]</p><p><span class="sg">Source:</span> [the document, EC row or entry it comes from]</p><p><span class="sg">Risk:</span> [what it means for the bank's security]</p><p><span class="sg">Direction:</span> [action required]</p></div>
+Order: every CRITICAL alert first, then HIGH, then MODERATE, then LOW.
 MODERATE: same with class "sm" | LOW: same with class "sl"]
 Raise an alert (do not stay silent) for any of these that is present on the documents produced:
 - TITLE CHAIN BREAK (severity CRITICAL — any ownership transition lacking documentary support)
@@ -648,7 +658,17 @@ Raise an alert (do not stay silent) for any of these that is present on the docu
 - Litigation, stay order, injunction, attachment, acquisition, SARFAESI, DRT, NCLT, revenue appeal (RTS), partition or specific-performance suit
 - Where the owner is a company/firm: unsatisfied charge, CERSAI charge, liquidation, strike-off, or missing board resolution
 - Subject unit not traceable in the sanctioned plan / RERA / allotment records
-- Existing subsisting mortgage or charge
+- Existing subsisting mortgage or charge, INCLUDING every charge outside the EC (deposit of title deeds, project loan, a lender named in any document without explanation)
+- The present owner's own acquisition deeds not produced | the root of title (how the first society / owner got the land) not produced | the builder's title deeds or development agreement not produced
+- Approvals: N.A. order, sanctioned plan, Commencement Certificate, BU / occupancy permission, RERA registration — missing, or stated "not applicable" without the basis for it
+- Sale or separation of a PART of the project land (a portion sold to others) and its effect on the scheme
+- A company or firm through which the land passed that is absent from the later partners / signatories
+- Every pending case, appeal, revision or stamp-duty case noted anywhere on the record, each with its number and present status
+- Every stay / status-quo order: how long it ran and whether a later order ended it
+- An illegible document, or one whose names, scheme name or numbers are inconsistent within itself or with the registry data
+- Errors in another advocate's Title Search Report among the documents (for example it answers "No" to litigation while the revenue record shows cases, or names a lender not explained elsewhere)
+- A revenue extract that is old (by its print date) | a gap between the EC's search period and today, or between two ECs
+- One party spelled differently in different sources
 Each alert states: what the defect is, the affected document, its legal implication, and the action required.
 NEVER flag: released/discharged mortgages | EC-confirmed deeds | EC applicant name.
 If no adverse finding exists on the documents produced, write a single <div class="ib"><div><span class="sl">LOW</span></div><div class="it">1. No material adverse findings</div><p>No material adverse finding was noted on the documents produced. Standard pre-disbursement verification is recommended.</p></div>
@@ -658,9 +678,9 @@ END: after the last alert.`
 // ================================================================
 // STEP 3D — PARTS VII-XI SYSTEM
 // ================================================================
-const S3D1 = `Generate HTML for PART V — LEGAL OPINION ONLY. Formal English. Keep it summarised — this is an opinion, not a restatement of the file.
+const S3D1 = `Generate HTML for PART VI — LEGAL OPINION ONLY. Formal English. Keep it summarised — this is an opinion, not a restatement of the file.
 
-<hr><div class="ph">PART V — LEGAL OPINION</div>
+<hr><div class="ph">PART VI — LEGAL OPINION</div>
 <p>[Legal opinion — 4 to 6 sentences. If the title is clear, expressly state that: legal title is established; marketable title is established; mortgageable title is established; SARFAESI enforceability is established; and the security is acceptable. If defects exist, issue a QUALIFIED opinion instead and state the defect. Cover: whether ownership and title continuity are established from the revenue record mutation chain and the documents produced; the encumbrance/mortgage position (subsisting or fully discharged, with the release/reconveyance deed if any); and any conditions the bank must satisfy. Do not repeat the chain — state its conclusion.]</p>
 
 ABSOLUTE RULE: NEVER issue an unconditional approval when a CRITICAL risk exists (e.g. a TITLE BREAK, or any ownership transition unsupported by documentary evidence). In that event the opinion must be qualified and the report must not certify a clear and marketable title.
@@ -668,38 +688,39 @@ TITLE CERTIFICATION RULE: an unconditional certificate requires ownership, title
 
 THE VERDICT IN YOUR CONTEXT IS FINAL — it was decided on the full analysis. Write the opinion that supports THAT verdict: certify in the standard language when it is "CLEAR AND MARKETABLE TITLE"; certify subject to the stated conditions when it is "CLEAR TITLE SUBJECT TO CONDITIONS"; decline to certify only when it is "INSUFFICIENT DOCUMENTATION FOR FINAL TITLE CERTIFICATION". Never reach a different conclusion from the verdict given.
 
-START: <hr><div class="ph">PART V — LEGAL OPINION</div>
-END: after the legal opinion paragraph. Write no recommendation section and nothing else after it.`
+START: <hr><div class="ph">PART VI — LEGAL OPINION</div>
+CONSISTENCY: the opinion must agree with the alerts, the chain and the encumbrance status. Do not say that the chain is supported by registered deeds when those deeds were not produced — say what it rests on (the EC, the revenue record). Where a charge exists outside the EC, do not describe the property as free from encumbrances.
+
+END: after the legal opinion paragraph. Do NOT write the final recommendation — Part IX is generated separately.`
 
 // ================================================================
-// STEP 3E — PARTS VI-VII (documents required before and after disbursement)
+// STEP 3E — PARTS VII-IX (documents required before and after disbursement, final recommendation)
 // ================================================================
-const S3D2 = `Generate HTML for PART VI and PART VII ONLY. Formal English. These follow Part V (Legal Opinion).
+const S3D2 = `Generate HTML for PART VII, PART VIII and PART IX ONLY. Formal English, summarised. These follow Part VI.
+Every item is ONE line: <li><strong>[Document Name]</strong> — [one-line purpose, naming the deed / order / lender / entry number it concerns]</li>. List only what applies to THIS matter; never list a document that was produced as if it were missing.
 
-Both lists are SHORT. They name only what THIS matter needs — a reader must be able to act on every line.
-WHO HOLDS WHAT: the bank's own List of Documents (LOD) is issued by the BANK; every other paper is
-produced by the borrower, the seller or the builder.
-NEVER list the bank's internal steps or papers the borrower cannot obtain: CERSAI registration or
-search, ROC / CHG charge filing, sanction letter, valuation report, legal audit, technical report,
-CIBIL, KYC, insurance, loan agreement, demand promissory note, internal memos.
-NEVER pad a list with generic items, and never repeat an item in both lists.
+<hr><div class="ph">PART VII — DOCUMENTS REQUIRED PRE-DISBURSEMENT</div>
+<ol>[Go through this list and include each item that applies and is not already produced: the present owner's acquisition deeds | the builder's title deeds | the root of title | the development agreement | the agreement with the purchaser | the draft sale deed | court and revenue orders with their PRESENT status | N.A. order | sanctioned plan | Commencement Certificate | BU / occupancy permission | RERA certificate, or the basis on which the project is exempt | current 7/12 and 8-A | society NOC | tax receipts | NOC of every lender with a charge.
+BU permission and the RERA certificate (or basis of exemption) ALWAYS belong in this list — never in Part VIII.
+EXISTING LOAN ON THE PROPERTY: where a lender holds the title deeds or has a charge, add this item: obtain that lender's foreclosure / outstanding letter before disbursement; pay the outstanding amount DIRECTLY to that lender and only the balance to the seller; the No Due Certificate and the original deeds are then collected from that lender.]</ol>
 
-<hr><div class="ph">PART VI — DOCUMENTS REQUIRED PRE-DISBURSEMENT</div>
-<ol>[At most 6 items, ONE line each: <li><strong>[Document Name]</strong> — [one-line purpose]</li>.
-In a builder purchase or a resale purchase the FIRST item is the bank's List of Documents (LOD).
-After it, only documents that are actually missing or still needed on THIS matter: a title document
-the chain depends on that was not produced, the release / reconveyance of a subsisting charge, the
-builder's NOC for mortgage, a missing N.A. order, mutation entry or development approval. If nothing
-else is outstanding, the list ends there.]</ol>
+<hr><div class="ph">PART VIII — DOCUMENTS REQUIRED POST-DISBURSEMENT</div>
+<ol>[Include, as applicable: the registered sale deed with its registration receipt and Index-II | creation of the mortgage in favour of the Bank | CERSAI registration of the charge | the original title deeds | the No Due Certificate of the earlier lender | noting of the Bank's lien with the society | mutation in the purchaser's name | property insurance.]</ol>
 
-<hr><div class="ph">PART VII — DOCUMENTS REQUIRED POST-DISBURSEMENT</div>
-<ol>[At most 5 items, ONE line each, same format. Only what the borrower / seller / builder hands
-over after disbursement on THIS matter — e.g. the registered sale deed with its registration
-receipt, the Index-II, the original title deeds, the mutation entry in the purchaser's name, the
-society share certificate or NOC, the BU / occupancy permission where the unit is under construction.]</ol>
+<hr><div class="ph">PART IX — FINAL RECOMMENDATION</div>
+[Use the VERDICT given in context VERBATIM — do not reword it, do not soften it, do not upgrade it.
+If VERDICT is "CLEAR AND MARKETABLE TITLE":
+<div class="vc"><div class="vt" style="color:#15803d;">CLEAR AND MARKETABLE TITLE</div><p>[brief reason]</p></div>
+If VERDICT is "CLEAR TITLE SUBJECT TO CONDITIONS":
+<div class="vs"><div class="vt" style="color:#b45309;">CLEAR TITLE SUBJECT TO CONDITIONS</div><p>Mortgageable subject to: [short list of the conditions]</p></div>
+If VERDICT is "INSUFFICIENT DOCUMENTATION FOR FINAL TITLE CERTIFICATION":
+<div class="vnc"><div class="vt" style="color:#b91c1c;">INSUFFICIENT DOCUMENTATION FOR FINAL TITLE CERTIFICATION</div><p>[what could not be established, and what is required to complete the certification]</p></div>]
+<div class="final-rec"><div class="fr-title">FINAL RECOMMENDATION:</div><div class="fr-value">[the same VERDICT text, verbatim]</div></div>
+<p><strong>Disbursement:</strong> [ONE plain sentence, exactly one of: "The Bank may disburse." | "The Bank may disburse only after the conditions in Part VII are complied with." | "The Bank should not disburse on the documents produced." — it must follow from the VERDICT and the alerts.]</p>
+<p>[3-4 sentences: title-chain conclusion | encumbrance status (the EC result and the overall position separately) | outstanding conditions | SARFAESI enforceability.]</p>
 
-START: <hr><div class="ph">PART VI — DOCUMENTS REQUIRED PRE-DISBURSEMENT</div>
-END: after the closing </ol> of Part VII. Write NO final recommendation, verdict box or closing paragraph.`
+START: <hr><div class="ph">PART VII — DOCUMENTS REQUIRED PRE-DISBURSEMENT</div>
+END: after the final recommendation paragraph.`
 
 
 // ================================================================
@@ -875,7 +896,15 @@ const COMPARE_RULES = `=== HOW TO COMPARE THE DOCUMENTS (applies to every part o
 2. A SCANNED READING THAT DIFFERS IS PRESUMED A MISREADING, NOT A DEFECT. Where a SCANNED file's reading of a name, firm, scheme, T.P. / plot / survey number or figure differs from the EC, the Revenue Record or a DIGITAL document speaking of the same deed, party or property — and the other identifiers agree (deed number, date, PAN, flat number, the other parties) — it is the same thing imperfectly read. Use the EC / digital value throughout the report. Do NOT call it a discrepancy, an inconsistency, a different party, an identity mismatch or a break in the chain, and do not quote the garbled variant. The same holds for two spellings of one party inside a single SCANNED file: never describe a scanned document as internally inconsistent on that ground. If the point matters to title, add at most ONE alert of LOW severity that the scanned copy is partly illegible and the names and figures in it are to be verified from the original. Readings marked "(?)" are uncertain and are treated the same way.
 3. COMPARE LIKE WITH LIKE. A mutation entry carries three different dates: the date of the entry, the date it was certified, and the date of the deed or order it records. When another document states an "entry date", compare it ONLY with the entry date; compare deed dates with deed dates and order dates with order dates.
 4. FIGURES BELONG TO THE UNIT NAMED. An area or consideration printed in an EC row or a mutation entry belongs to the unit THAT row or entry names. A row, entry or deed about another unit is not evidence about the subject unit; two flats with identical figures are ordinarily the same flat type.
-5. REVENUE PROCEEDINGS. RTS appeals and revisions before the Deputy Collector, Collector or SSRD, and writ petitions arising from them, concern mutation entries. Report each accurately with its latest outcome shown on the record, and call for the papers needed to trace it. Do not invoke lis pendens or Section 52 of the Transfer of Property Act unless a suit or proceeding in which the right to the property itself is directly in question is shown to be pending. Where the subject or the outcome of a pending petition is not shown, say exactly that and call for the petition papers and present status. An order that the record shows was set aside, or was never given effect, is not reported as a subsisting defect. Severity follows what the documents actually show.
+5. REVENUE PROCEEDINGS. RTS appeals and revisions before the Deputy Collector, Collector or SSRD, and writ petitions arising from them, concern mutation entries. Report each accurately with its latest outcome shown on the record, and call for the papers needed to trace it. Do not invoke lis pendens or Section 52 of the Transfer of Property Act unless a suit or proceeding in which the right to the property itself is directly in question is shown to be pending. Where the subject or the outcome of a pending petition is not shown, say exactly that and call for the petition papers and present status. An order that the record shows was set aside, or was never given effect, is not reported as a subsisting defect. Severity follows what the documents actually show. For every stay or status-quo order state how long it was to run (until which date, hearing or decision) and whether a later order on the record appears to have ended it; where that cannot be told, write "present status to be confirmed".
+6. PRODUCED OR ONLY REFERRED TO. A document is "produced" only if it is one of the FILES ACTUALLY PRODUCED. A document that is merely mentioned inside another document (a recital, another advocate's Title Search Report, a List of Documents, an EC row, a mutation entry) was NOT produced: call it "referred to but not produced". A document has the SAME status in every part of the report. A fact known only from the EC is stated "as per the EC", never "as per the Sale Deed" when that deed was not produced. Never say the chain is supported by registered deeds that were not produced.
+7. AREAS ARE NEVER MIXED. Never build one description of the unit out of area figures taken from different documents. State each figure with the document it comes from. Where the carpet area, the super built-up area or the undivided land share differs between documents, that is a CRITICAL alert; check whether the differing figures are those of ANOTHER unit in the mutation entries or the EC, and say so if they are. Check every converted area: 1 sq. yard = 0.836 sq. m. — never reverse the units, and flag a conversion that does not work out.
+8. THREE DATES OF A MUTATION ENTRY. The Ground Truth gives "Date" (the date of the ENTRY), "Certified" (the certification date) and, in the Reason / Doc fields, the date of the ORDER or DEED the entry records. Keep them apart everywhere. Never give an order date or a deed date as the entry date. Where entry numbers and entry dates do not rise together, say so.
+9. REJECTED AND CANCELLED ENTRIES are part of the history. They are stated in the chain as rejected or cancelled, with what they tried to record and what their rejection means for the entries they concern. Where one entry contradicts another, say which and how.
+10. COMPANIES AND FIRMS. Where land passed through a company or a firm (for example brought in as capital of a partnership), check that it appears among the partners or signatories of the later deeds. If it does not, raise an alert asking for the retirement / reconstitution deed.
+11. ONE SPELLING. Spell each person, society, firm and lender the same way throughout the report. Where the sources spell a name differently, use one spelling and state the variants once, as a point to be verified.
+12. ENCUMBRANCES — TWO SEPARATE ANSWERS. The result of the EC is one thing; the overall encumbrance position is another. A charge that exists outside the EC (deposit of title deeds with a lender, a project loan, a lender named in any document without explanation) means the overall position is NEVER "clear", even when the EC shows no registered encumbrance. A List of Documents or letter from a lender proves a charge; its date is NOT the date of the loan unless a document says so. A loan already recited in an earlier deed existed by the date of that deed.
+13. THE OPINION, THE ALERTS, THE CHAIN AND THE ENCUMBRANCE STATUS MUST AGREE on names, dates, areas, the status of each document and the charges.
 `
 
 // ================================================================
@@ -1253,7 +1282,7 @@ export async function POST(req: NextRequest) {
             // Merge double reads of one Nondh field-by-field, then sort oldest -> newest HERE. The list used
             // to reach the chain writer in page order and the model had to re-order it, which is how old
             // entries ended up misplaced or folded into newer ones.
-            const allEntries = sortEntries(mergeByKey((revData.mutation_entries || revData.entries || []).filter(Boolean), entryKey))
+            const allEntries = sortEntries(mergeEntries((revData.mutation_entries || revData.entries || []).filter(Boolean)))
             // A Nondh only belongs in the chain if its SUBSTANCE is legible — i.e. it says what
             // actually happened (a narrative, the parties, or the nature of the change). A
             // number-only entry produces nothing but filler ("the details of this entry are not
@@ -1347,7 +1376,7 @@ export async function POST(req: NextRequest) {
         // together, both would pay for it in full.) The wait is a few seconds.
         let metaStarted!: () => void
         const metaGate = new Promise<void>(r => { metaStarted = r })
-        const mP = s2Call('meta', 3000, '', metaStarted)
+        const mP = s2Call('meta', 3800, '', metaStarted)
         mP.catch(() => { })
         await metaGate
         const [mRes, aRes] = await Promise.all([mP, s2Call('analysis', 8000)])
@@ -1484,9 +1513,9 @@ export async function POST(req: NextRequest) {
             // is what dropped documents from Part III and detail from Parts IV-VI.
             safeStep3('Part III — documents', ask({ model: M.write, effort: 'low', max_tokens: 5000, shared: CASE_FILE, system: USE_CASE_FILE + S3A, messages: [{ role: 'user', content: ctx }] })),
             safeStep3('Part IV — chain', ask({ model: M.write, max_tokens: 8000, shared: CASE_FILE, system: USE_CASE_FILE + S3B, messages: [{ role: 'user', content: ctxS3B }] })),
-            safeStep3('Alerts', ask({ model: M.write, max_tokens: 4000, shared: CASE_FILE, system: USE_CASE_FILE + S3C2, messages: [{ role: 'user', content: ctx + '\n\n=== EC DATA (source for encumbrance-related alerts) ===\n' + ecTbl + '\n' + lcSection }] })),
-            safeStep3('Part V — legal opinion', ask({ model: M.write, effort: 'low', max_tokens: 4500, shared: CASE_FILE, system: USE_CASE_FILE + S3D1, messages: [{ role: 'user', content: ctx + '\n\nVERDICT: ' + verdictLabel }] })),
-            safeStep3('Parts VI-VII', ask({ model: M.write, effort: 'low', max_tokens: 4000, shared: CASE_FILE, system: USE_CASE_FILE + S3D2, messages: [{ role: 'user', content: ctx + '\n\nVERDICT: ' + verdictLabel }] }))
+            safeStep3('Part V — alerts', ask({ model: M.write, max_tokens: 4000, shared: CASE_FILE, system: USE_CASE_FILE + S3C2, messages: [{ role: 'user', content: ctx + '\n\n=== EC DATA (source for encumbrance-related alerts) ===\n' + ecTbl + '\n' + lcSection }] })),
+            safeStep3('Part VI — legal opinion', ask({ model: M.write, effort: 'low', max_tokens: 4500, shared: CASE_FILE, system: USE_CASE_FILE + S3D1, messages: [{ role: 'user', content: ctx + '\n\nVERDICT: ' + verdictLabel }] })),
+            safeStep3('Parts VII-IX', ask({ model: M.write, effort: 'low', max_tokens: 5000, shared: CASE_FILE, system: USE_CASE_FILE + S3D2, messages: [{ role: 'user', content: ctx + '\n\nVERDICT: ' + verdictLabel }] }))
         ])
 
         console.log('TIMING phase C (5 report writers, parallel): ' + secs(TS3) + ' | TOTAL pipeline: ' + secs(T0))
@@ -1507,7 +1536,7 @@ export async function POST(req: NextRequest) {
         const chainChecked = flagUnknownNondh(normTerms(safeHtml(stripFences(T(r3b, 'r3b')))), validNondh)
         if (chainChecked.flagged.length) console.log('PART IV: Mutation Entry No(s). not read from the Revenue Record, flagged for verification: ' + chainChecked.flagged.join(', '))
         const part3 = chainChecked.html
-        // p3 is the alerts alone: they go to the report page (summary.alerts), not into the report. The EC heading and table are emitted deterministically
+        // p3 is Part V (Alerts): printed in the report, and saved as summary.alerts for the report page. The EC heading and table are emitted deterministically
         // as ecBlock, and the Regulatory-Compliance and Summary-of-Title-Chain sub-sections were
         // dropped from the report — so anything resembling them that a writer emits anyway is
         // stripped below rather than printed.
@@ -1515,9 +1544,7 @@ export async function POST(req: NextRequest) {
             .replace(/<table class="ec-tbl">[\s\S]*?<\/table>/gi, '')
             .replace(/<div class="sph">\s*Details of Encumbrance Certificate[^<]*<\/div>/gi, '')
             .replace(/<div class="sph">\s*(?:Regulatory and Statutory Compliance|Summary of Title Chain)\s*<\/div>/gi, '')
-        // A recommendation section is no longer part of the report: if a writer adds one anyway it is cut.
         const p4 = normTerms(safeHtml(stripFences(T(r3d1, 'r3d1'))) + safeHtml(stripFences(T(r3d2, 'r3d2'))))
-            .replace(/<hr>\s*<div class="ph">[^<]*FINAL RECOMMENDATION[\s\S]*$/i, '')
 
         // §5 / §17.11 — "paiki" becomes "out of" in the property description, and only there.
         // Enforced in code so it cannot drift, exactly like normTerms.
@@ -1590,29 +1617,45 @@ export async function POST(req: NextRequest) {
                     ' for the search period ' + esc(m.ec_from || 'not stated') + ' to ' + esc(m.ec_to || 'not stated') +
                     ', issued by the Inspector General of Registration, Revenue Department, Government of Gujarat.').join(' ') + ' ' + nTx + '.'
                 : nTx + ' of the Encumbrance Certificate produced. The E-Application number and search period were not legible in the copy produced.'
+        // The EC result and the overall position are two answers. A charge outside the EC (title deeds
+        // deposited with a lender, a project loan) keeps the overall position from being clear.
+        const outside = String(meta.chargesOutsideEc || '').split(';;').map(x => x.trim()).filter(x => x && !/^none\.?$/i.test(x))
+        const ecResult = !ecRead ? 'EC: not verified.' : lc.active.length > 0 ? 'EC: registered encumbrance subsisting.' : 'EC: NIL registered encumbrance subsisting.'
+        const encStatus = '<p><strong>Encumbrance status.</strong> ' + ecResult + ' Overall: ' +
+            (outside.length > 0 ? 'NOT CLEAR, charges outside EC pending release:</p><ol>' + outside.map(x => '<li>' + esc(normTerms(x)) + '</li>').join('') + '</ol>'
+                : (!ecRead || lc.active.length > 0 ? 'NOT CLEAR.' : 'no charge outside the EC was noted in the documents produced.') + '</p>')
         const ecBlock = '<div class="sph">Details of Encumbrance Certificate (EC)</div><p>' + ecHead + '</p>' +
-            (ecRows.length > 0 ? ecTbl + lcSection : '')
+            (ecRows.length > 0 ? ecTbl + lcSection : '') + encStatus
         console.log('EC BLOCK: rows=' + ecRows.length + ' certificates=' + ecMetas.length + ' state=' + ecState + ' status=' + lc.status)
 
+        // Areas of the subject unit, each with the document it comes from — never merged into one figure.
+        const areaRows = String(meta.areaTable || '').split(';;').map(x => x.split('|').map(c => c.trim())).filter(c => c.length >= 4 && c[0])
+        const areaBlock = areaRows.length === 0 ? '' :
+            '<p><strong>Area of the unit as stated in each document:</strong></p>' +
+            '<table class="ec-tbl"><tr><th>Source</th><th>Carpet area</th><th>Super built-up area</th><th>Undivided land share</th></tr>' +
+            areaRows.map(c => '<tr>' + [c[0], c[1], c[2], c.slice(3).join(' | ')].map(v => '<td>' + esc(normTerms(v)) + '</td>').join('') + '</tr>').join('') + '</table>'
         const part2 =
             '<hr><div class="ph">PART II — PROPERTY DESCRIPTION ALONG WITH BOUNDARIES</div>' +
             '<div class="prop-para">' + finalPropDesc + '</div>' +
             '<p><strong>Bounded as Under:</strong></p>' +
-            '<table class="mt">' + boundsRows + '</table>'
+            '<table class="mt">' + boundsRows + '</table>' + areaBlock
 
-        // FINAL REPORT FORMAT — seven Parts, in order:
-        //   PART I   — Borrower, Mortgagor and Current Ownership     (part1, deterministic)
-        //   PART II  — Property Description along with Boundaries    (part2, deterministic)
-        //   PART III — Description of Documents Verified/Scrutinized (p1 = S3A, missing-document entries removed)
-        //   PART IV  — Chronological Title Chain and History         (part3 = S3B chain, then ecBlock =
-        //              the EC heading + row-by-row table + mortgage lifecycle table, all built in code)
-        //   PART V   — Legal Opinion                                 (p4 = S3D1)
-        //   PART VI  — Documents Required Pre-Disbursement           (p4 continues = S3D2)
-        //   PART VII — Documents Required Post-Disbursement          (p4 continues = S3D2)
-        // The Alerts (p3 = S3C2) are saved with the summary and shown on the report page. The Final
-        // Recommendation was removed at the advocate's request.
-        const html = buildReport(refNo, appId, today, bankName, loanMap[caseType] || loanType,
-            part1 + part2 + p1 + part3 + ecBlock + p4
+        // FINAL REPORT FORMAT — nine Parts, in order:
+        //   PART I    — Borrower, Mortgagor and Current Ownership     (part1, deterministic)
+        //   PART II   — Property Description along with Boundaries    (part2, deterministic; area table from META)
+        //   PART III  — Documents produced, and referred to but not produced (p1 = S3A)
+        //   PART IV   — Chronological Title Chain and History         (part3 = S3B chain, then ecBlock = the EC
+        //               heading + row-by-row table + mortgage lifecycle table + EC / overall status, built in code)
+        //   PART V    — Alerts                                        (p3 = S3C2; also saved as summary.alerts)
+        //   PART VI   — Legal Opinion                                 (p4 = S3D1)
+        //   PART VII  — Documents Required Pre-Disbursement           (p4 continues = S3D2)
+        //   PART VIII — Documents Required Post-Disbursement          (p4 continues = S3D2)
+        //   PART IX   — Final Recommendation                          (p4 continues = S3D2)
+        // A purchase is a RESALE when an individual owner sells and a BUILDER PURCHASE when the builder sells,
+        // whatever case type was chosen on the form.
+        const purchaseType = /^(builder_purchase|resale)$/.test(caseType) ? (meta.sellerType === 'INDIVIDUAL' ? 'resale' : meta.sellerType === 'BUILDER' ? 'builder_purchase' : caseType) : caseType
+        const html = buildReport(refNo, appId, today, bankName, loanMap[purchaseType] || loanType,
+            part1 + part2 + p1 + part3 + ecBlock + p3 + p4
         )
 
         // ── THE FIVE CHECKS ──

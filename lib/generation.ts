@@ -1,6 +1,6 @@
 // Generating one report, start to finish, with no React in it — so it can run from the queue
 // (lib/generations.ts) while the user moves around the app or starts another report.
-import { mergeByKey, entryKey } from './titleLogic'
+import { mergeEntries } from './titleLogic'
 import { supabase } from './supabase'
 import { type DocFacts, READER_VERSION, sha256Hex, storeFile, fetchStored } from './documents'
 import { kindOf } from './docKinds'
@@ -349,7 +349,7 @@ export async function runReport(input: ReportInput, on: { step: (n: number) => v
                 ganot_column: all('ganot_column'), na_order: all('na_order'),
                 record_date: all('record_date'), other_notes: all('other_notes'),
                 // The same Nondh read in two batches is merged field by field — never lost, never doubled.
-                entries: mergeByKey(revParts.flatMap((p: any) => p.mutation_entries || p.entries || []), entryKey),
+                entries: mergeEntries(revParts.flatMap((p: any) => p.mutation_entries || p.entries || [])),
             }
         }
 

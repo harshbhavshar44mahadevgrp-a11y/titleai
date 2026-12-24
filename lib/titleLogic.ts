@@ -151,6 +151,27 @@ export function mergeByKey<T>(items: T[], keyOf: (x: T) => string): T[] {
     return order.map(k => by.get(k) as T)
 }
 export const entryKey = (e: any) => normNo(e?.e || e?.entry_no)
+// The same mutation entry is often read twice: once from its own row in the register (entry date,
+// certification date, status, full narrative) and once from a summary line on a 7/12 extract, which
+// shows only the ORDER or DEED date. Field by field the two would mix — the summary's order date
+// used to become the entry date. So the date and status are taken together from ONE reading: the
+// one that carries a certification date, or else the one with the fuller narrative.
+export function mergeEntries<T>(items: T[]): T[] {
+    const len = (v: any) => String(v ?? '').trim().length
+    const order: string[] = [], by = new Map<string, any>()
+    for (const it of items as any[]) {
+        if (!it) continue
+        const k = entryKey(it) || JSON.stringify(it), a = by.get(k)
+        if (!a) { order.push(k); by.set(k, it); continue }
+        const main = !!len(a.cd) !== !!len(it.cd) ? (len(a.cd) ? a : it) : (len(a.r) >= len(it.r) ? a : it)
+        const o = union(a, it)
+        if (len(main.d)) o.d = main.d
+        if (len(main.s)) o.s = main.s
+        if (len(main.cd)) o.cd = main.cd
+        by.set(k, o)
+    }
+    return order.map(k => by.get(k) as T)
+}
 export const ecRowKey = (r: any) => {
     const no = normNo(r?.col6_deed_no), d = dateKey(r?.col5_date)
     return no ? no + '|' + (d || '') : ''
@@ -279,10 +300,13 @@ export function parseChecks(text: any): { checks: TitleCheck[]; conditions: stri
 // Part III lists the documents produced. An entry that only says a document is missing is not a
 // document: it is removed, and the remaining entries are numbered again from 1.
 export function dropPlaceholderDocs(html: string): string {
-    let n = 0
-    return String(html || '')
-        .replace(/<div class="di">[\s\S]*?<\/div>/gi, m => /not\s+(?:available|provided|produced|submitted|furnished|found)/i.test(m.replace(/<[^>]+>/g, ' ')) ? '' : m)
-        .replace(/(<span class="dn">)\s*\d+\s*\.?\s*(<\/span>)/gi, (_m, a, b) => a + (++n) + '.' + b)
+    // each list (the produced documents, then "Referred to but not produced") is numbered from 1
+    return String(html || '').split(/(?=<div class="sph">)/i).map(part => {
+        let n = 0
+        return part
+            .replace(/<div class="di">[\s\S]*?<\/div>/gi, m => /not\s+(?:available|provided|produced|submitted|furnished|found)/i.test(m.replace(/<[^>]+>/g, ' ')) ? '' : m)
+            .replace(/(<span class="dn">)\s*\d+\s*\.?\s*(<\/span>)/gi, (_m, a, b) => a + (++n) + '.' + b)
+    }).join('')
 }
 
 // The alerts are shown on the report page of the app, not printed in the report. This turns the

@@ -209,7 +209,7 @@ export default function UploadPage() {
 
             </div>
             <p className="mt-8 max-w-[880px] text-[13px] leading-5 text-ink-3">
-                Every report has the same seven parts: the chronological title chain from the revenue record, the Encumbrance Certificate row by row, and the documents required before and after disbursement. It is a draft for the advocate to review and sign.
+                Every report has the same nine parts: the chronological title chain from the revenue record, the Encumbrance Certificate row by row, and the documents required before and after disbursement. It is a draft for the advocate to review and sign.
             </p>
         </AppShell>
     )

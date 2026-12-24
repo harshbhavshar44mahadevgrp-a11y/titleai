@@ -225,10 +225,10 @@ export default function ReportDetailPage() {
                                     ))}
                                 </ul>
                             )}
-                        {/* the alerts: shown here, not printed in the report */}
+                        {/* the alerts, as in Part V of the report */}
                         {s.alerts && s.alerts.length > 0 && (
                             <>
-                                <h3 className="section-title mt-6 border-t border-line pt-5">Alerts <span className="meta ml-2">not printed in the report</span></h3>
+                                <h3 className="section-title mt-6 border-t border-line pt-5">Alerts</h3>
                                 <ul className="mt-3 flex flex-col">
                                     {s.alerts.map((a, i) => (
                                         <li key={i} className="border-t border-line py-3 first:border-t-0">

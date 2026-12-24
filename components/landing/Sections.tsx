@@ -76,7 +76,7 @@ export function Statement() {
 /* ── Numbers ─────────────────────────────────────────────────────────────────────────────── */
 
 const STATS = [
-    { to: 7, prefix: '', suffix: '', label: 'Parts in every report', description: 'Always in the same order, from ownership to the documents required' },
+    { to: 9, prefix: '', suffix: '', label: 'Parts in every report', description: 'Always in the same order, from ownership to the final recommendation' },
     { to: 5, prefix: '3–', suffix: ' min', label: 'From upload to draft', description: 'The title chain, the encumbrance position and a verdict' },
     { to: 5, prefix: '', suffix: '', label: 'Case types', description: 'Builder purchase, resale, balance transfers and loan against property' },
 ]
@@ -151,7 +151,7 @@ export function HowItWorks() {
                     <div className="lg:sticky lg:top-28">
                         <SectionHeading eyebrow="How it works • 3 steps"
                             title={<>From a bundle of papers to a <em className="font-medium text-luxury-gold">report you can check</em></>}
-                            description="Choose what each paper is, add it, and TitleMatrix reads every page into the seven-part legal scrutiny report." />
+                            description="Choose what each paper is, add it, and TitleMatrix reads every page into the nine-part legal scrutiny report." />
                         <ol className="hidden lg:block mt-12 border-l border-luxury-beige">
                             {STEPS.map((item, idx) => {
                                 const active = activeStep === idx
@@ -206,9 +206,11 @@ const PARTS: [string, string, string][] = [
     ['III', 'Documents verified and scrutinised', '2'],
     ['IV', 'Chronological title chain', '3'],
     ['', 'Encumbrance Certificate, row by row', '5'],
-    ['V', 'Legal opinion', '6'],
-    ['VI', 'Documents required before disbursement', '7'],
-    ['VII', 'Documents required after disbursement', '7'],
+    ['V', 'Alerts', '6'],
+    ['VI', 'Legal opinion', '7'],
+    ['VII', 'Documents required before disbursement', '8'],
+    ['VIII', 'Documents required after disbursement', '8'],
+    ['IX', 'Final recommendation', '9'],
 ]
 
 export function ReportContents() {
@@ -217,7 +219,7 @@ export function ReportContents() {
             <div className="max-w-7xl mx-auto grid lg:grid-cols-12 gap-12 lg:gap-16 items-start">
                 <div className="lg:col-span-5 lg:sticky lg:top-28">
                     <SectionHeading eyebrow="The report • 9 parts"
-                        title={<>Seven parts, <em className="font-medium text-luxury-gold">always in the same order</em></>}
+                        title={<>Nine parts, <em className="font-medium text-luxury-gold">always in the same order</em></>}
                         description="The title chain is built from the revenue record and the registered deeds, oldest entry first. The EC is set out row by row with the status of every charge. What is missing is listed, not glossed over." />
                     <p className="mt-5 text-[15px] md:text-base text-luxury-muted leading-relaxed max-w-2xl">Open the report in the browser, print it, or save it as a PDF.</p>
                 </div>

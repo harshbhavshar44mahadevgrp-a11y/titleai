@@ -96,12 +96,12 @@ function TitleReport({ className = '', style }: { className?: string; style?: Re
                 </section>
 
                 <section>
-                    <RH n="IV" t="EC row by row" />
+                    <RH n="V" t="Alerts · EC row by row" />
                     <Row k="Active mortgages" v="NIL" />
                     <Row k="Released mortgages" v={<>1 · 2019 {OK}</>} />
                     <Row k="Lis pendens" v="NIL" />
                     <Row k="Attachments" v="NIL" />
-                    <div className="mt-5"><RH n="V" t="Legal opinion" /></div>
+                    <div className="mt-5"><RH n="VI" t="Legal opinion" /></div>
                     <p className="font-serif text-[15px] leading-snug text-luxury-text">
                         On scrutiny of the records above, the title of the owner is
                     </p>
