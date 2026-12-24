@@ -383,17 +383,25 @@ export function applyReview(html: string, edits: any): { html: string; changes: 
     }
     return { html: out, changes }
 }
-// What must never reach a bank: a missing section, a second overall encumbrance status, a
-// self-question or an unfinished sentence left in the text, a section that failed to generate.
-export function reportBlockers(body: any): string[] {
-    const html = String(body || ''), text = html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ')
-    const out: string[] = []
+// What must never reach a bank (blockers): a missing section, two different overall encumbrance
+// statuses, a self-question left in the text, a section that failed to generate. A "..." is only a
+// warning — it may be part of a quotation. Each finding names the Part and quotes the sentence.
+export function reportBlockers(body: any): { blockers: string[]; warnings: string[] } {
+    const html = String(body || ''), blockers: string[] = [], warnings: string[] = []
     const missing = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX'].filter(n => !new RegExp('<div class="ph">\\s*PART ' + n + ' —').test(html))
-    if (missing.length) out.push('Missing section(s): Part ' + missing.join(', Part '))
-    const overall = new Set([...text.matchAll(/Overall Encumbrance Status\s*:?\s*(NOT CLEAR|CLEAR)/g)].map(m => m[1]))
-    if (overall.size > 1) out.push('Two different overall encumbrance statuses are printed (CLEAR and NOT CLEAR)')
-    if (/\?\s+No\b/.test(text)) out.push('A self-question is left in the text ("? No")')
-    if (/\.{3,}|…/.test(text)) out.push('An unfinished sentence or stray "..." is left in the text')
-    if (/could not be generated/i.test(text)) out.push('A section could not be generated')
-    return out
+    if (missing.length) blockers.push('Missing section(s): Part ' + missing.join(', Part '))
+    // the text of each Part, so a finding can say where it is
+    const parts = html.split(/(?=<hr>\s*<div class="ph">)/).map(p => ({
+        name: p.match(/<div class="ph">\s*(PART [IVX]+)/)?.[1] || 'Before Part I',
+        text: p.replace(/<\/(p|li|div|td|tr|h\d)>/gi, '$& \n').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/[ \t]+/g, ' '),
+    }))
+    const sentences = (re: RegExp) => parts.flatMap(p => p.text.split(/\n|(?<=[.?!])\s+(?=[A-Z("])/).filter(x => re.test(x)).map(x => p.name + ': "' + x.trim().slice(0, 300) + '"'))
+    const overall = new Set(parts.flatMap(p => [...p.text.matchAll(/Overall Encumbrance Status\s*:?\s*(NOT CLEAR|CLEAR)/g)].map(m => m[1])))
+    if (overall.size > 1) blockers.push('Two different overall encumbrance statuses are printed — ' + sentences(/Overall Encumbrance Status\s*:?\s*(NOT CLEAR|CLEAR)/).slice(0, 4).join(' | '))
+    // "? No" is caught together with its question, even when a sentence break falls between them
+    const selfQ = parts.flatMap(p => [...p.text.matchAll(/[^.?!\n]*\?\s+No\b[^.?!\n]*[.?!]?/g)].map(m => p.name + ': "' + m[0].trim().slice(0, 300) + '"'))
+    for (const x of selfQ.slice(0, 6)) blockers.push('A self-question is left in the text — ' + x)
+    for (const x of sentences(/could not be generated/i).slice(0, 4)) blockers.push('A section could not be generated — ' + x)
+    for (const x of sentences(/\.{3,}|…/).slice(0, 12)) warnings.push('"..." in the text; check whether the sentence is finished or a quotation — ' + x)
+    return { blockers, warnings }
 }

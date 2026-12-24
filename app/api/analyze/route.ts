@@ -652,7 +652,7 @@ CORE RULE: Never assume facts. Never create facts. Never suppress an adverse fin
 [Each alert, most severe first, as concise standalone text with NO surrounding commentary — no preamble, no closing remark. Format:
 CRITICAL/HIGH: <div class="ib"><div><span class="sh">CRITICAL</span></div><div class="it">N. [Title]</div><p>[the finding — 2-3 sentences with exact deed/entry numbers]</p><p><span class="sg">Source:</span> [the document, EC row or entry it comes from, with the page number]</p><p><span class="sg">Risk:</span> [what it means for the bank's security]</p><p><span class="sg">Direction:</span> [action required]</p></div>
 Order: every CRITICAL alert first, then HIGH, then MODERATE, then LOW.
-SEVERITY GUIDE — CRITICAL: the owner's own deed not produced; a unit or area mismatch; an unreleased charge; litigation or a status-quo order affecting the property; a break in title. HIGH: builder's deeds, root of title, N.A. order, sanctioned plan, BU or RERA missing; lis pendens (a deed executed during proceedings); the signatory's authority; sale of part of the land. MODERATE: errors in another advocate's search report; name variations; an outdated revenue record; a pending stamp-duty or similar case. LOW: minor gaps. Raise the level where the facts justify it. Never invent an alert where there is no issue, and never merge two different issues into one alert.
+SEVERITY GUIDE — CRITICAL: the owner's own deed not produced; a unit or area mismatch; an unreleased charge; litigation or a status-quo order affecting the property; a break in title. HIGH: builder's deeds, root of title, N.A. order, sanctioned plan, BU or RERA missing; lis pendens (a deed executed during proceedings); the signatory's authority; sale of part of the land. MODERATE: errors in another advocate's search report; name variations; an outdated revenue record; a pending stamp-duty or similar case. LOW: minor gaps. Raise the level where the facts justify it. Never invent an alert where there is no issue, and never merge two different issues into one alert. Do not call something an error unless a document contradicts it. These are NOT errors: the same amount written in two formats; two deeds executed on the same date; entry numbers and entry dates that both rise; a correct synonym such as Rectification Deed and Correction Deed.
 MODERATE: same with class "sm" | LOW: same with class "sl"]
 Raise an alert (do not stay silent) for any of these that is present on the documents produced:
 - TITLE CHAIN BREAK (severity CRITICAL — any ownership transition lacking documentary support)
@@ -725,10 +725,12 @@ Check every item:
 9. Each case states who filed it, and any same-name link with the title chain is flagged.
 10. Different persons are not treated as one person.
 11. Every alert is a real risk, at the right level, and no serious point is left only in the title chain.
-12. BU and RERA are in the pre-disbursement list, and the existing-loan sequence is the same everywhere.
+12. BU and RERA are in the pre-disbursement list, and the seller's-loan sequence is the same everywhere. No direction tells the Bank to pay a developer's project lender.
 13. The opinion uses one result word throughout and agrees with the final recommendation.
 14. All nine sections are present.
 15. No uploaded file names are printed.
+16. Each sentence agrees with the next one in the same paragraph, and no alert contradicts itself.
+17. No document is listed twice under different names.
 
 If the sources themselves conflict, keep the conflict as an alert. Do not choose a side.
 
@@ -751,7 +753,7 @@ Every item is ONE line: <li><strong>[Document Name]</strong> — [one-line purpo
 <hr><div class="ph">PART VII — DOCUMENTS REQUIRED PRE-DISBURSEMENT</div>
 <ol>[Go through this list and include each item that applies and is not already produced: the present owner's acquisition deeds | the builder's title deeds | the root of title | the development agreement | the agreement with the purchaser | the draft sale deed | court and revenue orders with their PRESENT status | N.A. order | sanctioned plan | Commencement Certificate | BU / occupancy permission | RERA certificate, or the basis on which the project is exempt | current 7/12 and 8-A | society NOC | tax receipts | NOC of every lender with a charge | a corrected search report, where the Title Search Report among the documents is contradicted by a produced document.
 BU permission and the RERA certificate (or basis of exemption) ALWAYS belong in this list — never in Part VIII.
-EXISTING LOAN ON THE PROPERTY: where a lender holds the title deeds or has a charge, add this item: obtain that lender's foreclosure / outstanding letter before disbursement; pay the outstanding amount DIRECTLY to that lender and only the balance to the seller; the No Due Certificate and the original deeds are then collected from that lender.]</ol>
+LOANS ARE OF TWO KINDS — never apply the steps of one to the other. (a) Developer's project loan: ask only for that lender's NOC or release for the subject unit, with proof; never direct the Bank to pay this lender. (b) The seller's own loan, where a lender holds the title deeds or has a charge on the unit: obtain that lender's foreclosure / outstanding letter before disbursement; pay the outstanding amount DIRECTLY to that lender and only the balance to the seller; the No Due Certificate and the original deeds are then collected from that lender.]</ol>
 
 <hr><div class="ph">PART VIII — DOCUMENTS REQUIRED POST-DISBURSEMENT</div>
 <ol>[Include, as applicable: the registered sale deed with its registration receipt and Index-II | creation of the mortgage in favour of the Bank | CERSAI registration of the charge | the original title deeds | the No Due Certificate of the earlier lender | noting of the Bank's lien with the society | mutation in the purchaser's name | property insurance.]</ol>
@@ -952,7 +954,7 @@ const COMPARE_RULES = `=== HOW TO COMPARE THE DOCUMENTS (applies to every part o
 9. REJECTED AND CANCELLED ENTRIES are part of the history. They are stated in the chain as rejected or cancelled, with what they tried to record and what their rejection means for the entries they concern. Where one entry contradicts another, say which and how — including an entry that says heirs or land were omitted from an earlier entry which already shows them, heirs who differ between entries, and any gap in how an owner acquired title.
 10. COMPANIES AND FIRMS. Where land passed through a company or a firm (for example brought in as capital of a partnership), check that it appears among the partners or signatories of the later deeds. If it does not, raise an alert asking for the retirement / reconstitution deed, and for the authority of the person who signed for the firm or company.
 11. ONE SPELLING. Spell each person, society, firm and lender the same way throughout the report. Where the sources spell a name differently, use one spelling and state the variants once, as a point to be verified.
-12. ENCUMBRANCES — TWO SEPARATE ANSWERS. The result of the EC is one thing; the overall encumbrance position is another. A charge that exists outside the EC (deposit of title deeds with a lender, a project loan, a lender named in any document without explanation) means the overall position is NEVER "clear", even when the EC shows no registered encumbrance. A List of Documents or letter from a lender proves a charge; its date is NOT the date of the loan unless a document says so. A loan already recited in an earlier deed existed by the date of that deed. EXISTING LOAN — ONE SEQUENCE, used identically in the alerts, the opinion and the lists: obtain that lender's outstanding / foreclosure letter before disbursement; pay that lender directly; pay only the balance to the seller; then collect the No Due Certificate and the original deeds from that lender.
+12. ENCUMBRANCES — TWO SEPARATE ANSWERS. The result of the EC is one thing; the overall encumbrance position is another. A charge that exists outside the EC (deposit of title deeds with a lender, a project loan, a lender named in any document without explanation) means the overall position is NEVER "clear", even when the EC shows no registered encumbrance. A List of Documents or letter from a lender proves a charge; its date is NOT the date of the loan unless a document says so. A loan already recited in an earlier deed existed by the date of that deed. LOANS ARE OF TWO KINDS — never apply the steps of one to the other. (a) THE DEVELOPER'S PROJECT LOAN: the seller of a resale flat does not repay it. Ask only for that lender's NOC or release for the subject unit, with proof. NEVER direct the Bank to pay this lender. (b) THE SELLER'S OWN LOAN on the property — ONE SEQUENCE, used identically in the alerts, the opinion and the lists: obtain that lender's outstanding / foreclosure letter before disbursement; pay that lender directly; pay only the balance to the seller; then collect the No Due Certificate and the original deeds from that lender.
 13. THE OPINION, THE ALERTS, THE CHAIN AND THE ENCUMBRANCE STATUS MUST AGREE on names, the unit number, dates, deed numbers, areas, the status of each document, the charges and the status of each case. Where the sources themselves conflict, that conflict is an alert.
 14. SALE OF PART OF THE LAND. Where a part of the land was sold or separated, check the remaining area against EVERY document, including documents dated BEFORE that sale: a document that already gives the reduced area before the sale took place is flagged, asking whether its figure is before or after that sale.
 15. ONLY THIS CASE. Use only the documents of this case. Never carry over a fact, name or number from any other matter.
@@ -968,8 +970,9 @@ const COMPARE_RULES = `=== HOW TO COMPARE THE DOCUMENTS (applies to every part o
 (i) Never explain away a contradiction with an assumption. State both readings and write "to be confirmed".
 (j) Refer to every document by its TYPE, NUMBER and DATE. Never print the name of an uploaded file (such as "lod.pdf") anywhere in the report.
 (k) FINISHED STATEMENTS ONLY. Do all checking before you write. The report carries no reasoning, no self-questions ("Is it ...? No"), no drafting notes, no unfinished sentences and no "...".
-(l) Every document mentioned anywhere in the report is in exactly ONE of the two lists of Part III — produced, or referred to but not produced — and has that status wherever it is mentioned.
-(m) LITIGATION PARTIES: for each case state who filed it and who the opposite party is. Where the person who filed it bears the same name as a former owner, heir, seller or partner in the chain, say so in the alert and ask that the identity be confirmed. When comparing dates, include the date on which the case was decided.
+(l) Every document mentioned anywhere in the report is in exactly ONE of the two lists of Part III — produced, or referred to but not produced — and has that status wherever it is mentioned. One document called by two names (for example a Rectification Deed and a Correction Deed of the same number and date) is ONE document: list it once.
+(o) QUOTATIONS: when quoting a document, copy a complete phrase. Never use an ellipsis.
+(m) LITIGATION PARTIES: for each case state who filed it and who the opposite party is. Where the person who filed it bears the same name as a former owner, heir, seller or partner in the chain, say so in the alert and ask that the identity be confirmed. When comparing dates, include the dates on which the case was FILED and DECIDED; where the filing date is not known, do not say the case was pending on the date of a deed. Compare the parties to each case with the buyers and sellers in every deed and mutation entry — including rejected entries and other units in the project — and state any match.
 (n) THE EC RESULT is written "NIL" (or lists the entries) — never "CLEAR". "CLEAR" / "NOT CLEAR" belong only to the Overall Encumbrance Status, which is printed once, by the system.
 `
 
@@ -1744,7 +1747,8 @@ export async function POST(req: NextRequest) {
 
         // A report with a missing section, two overall statuses or drafting leftovers is marked as a draft
         // on its first page, so it cannot go to a bank as a finished report.
-        const blockers = reportBlockers(reportBody)
+        const { blockers, warnings } = reportBlockers(reportBody)
+        if (warnings.length) console.log('WARNINGS: ' + warnings.join(' | '))
         if (blockers.length) {
             console.log('BLOCKED: ' + blockers.join(' | '))
             reportBody = '<div style="border:2px solid #b91c1c;color:#b91c1c;padding:12px 16px;margin:0 0 24px;font-family:Arial,sans-serif;font-size:13px;line-height:1.6;"><strong>DRAFT — NOT TO BE SENT TO THE BANK.</strong> Automatic checks found:<ul style="margin:6px 0 0 18px;">' + blockers.map(b => '<li>' + esc(b) + '</li>').join('') + '</ul>Generate the report again, or have it corrected and verified by an advocate.</div>' + reportBody
@@ -1772,7 +1776,7 @@ export async function POST(req: NextRequest) {
             encumbrance: { status: ecRead ? lc.status : 'NOT DETERMINED', active: lc.active.length, released: lc.released.length, overall: enc.overall, outside: enc.unreleased.length },
             ecRows: ecRows.length, mutationEntries: validNondh.size,
             alerts: parseAlerts(reportBody.match(/<div class="ph">PART V — ALERTS[\s\S]*?(?=<hr>\s*<div class="ph">PART VI)/)?.[0] || p3),
-            review, blockers,
+            review, blockers, warnings,
         }
 
         const scanUsage = body.scanUsage || {}

@@ -11,7 +11,7 @@ import { kindOf } from '@/lib/docKinds'
 import { viewUrl, fmtBytes } from '@/lib/documents'
 
 interface Check { key: string; label: string; ok: boolean | null; reason: string }
-interface Summary { verdict: string; verdictLabel: string; checks: Check[]; established: number; total: number; conditions: string[]; ecRows?: number; mutationEntries?: number; alerts?: { severity: string; title: string; text: string; direction: string }[]; blockers?: string[]; review?: { changes: { from: string; to: string; why: string; applied: boolean }[]; verify: string[]; note: string } }
+interface Summary { verdict: string; verdictLabel: string; checks: Check[]; established: number; total: number; conditions: string[]; ecRows?: number; mutationEntries?: number; alerts?: { severity: string; title: string; text: string; direction: string }[]; blockers?: string[]; warnings?: string[]; review?: { changes: { from: string; to: string; why: string; applied: boolean }[]; verify: string[]; note: string } }
 interface Report {
     id: string; created_at: string; updated_at?: string; case_type: string; applicant_name: string; bank_name: string
     property_address: string; app_id: string; verdict: string; report_html?: string; version?: number
@@ -121,6 +121,14 @@ export default function ReportDetailPage() {
                     <div className="font-medium">This report is marked as a draft and must not be sent to the bank.</div>
                     <ul className="mt-2 list-disc pl-5">{s.blockers.map((b, i) => <li key={i}>{b}</li>)}</ul>
                     <div className="mt-2">Revise the report to generate it again, or have it corrected and verified by an advocate.</div>
+                </div>
+            )}
+
+            {/* warnings: shown here with the exact sentence; they do not stop the report */}
+            {s?.warnings && s.warnings.length > 0 && (
+                <div className="note mt-6">
+                    <div className="font-medium">Check these sentences before sending the report</div>
+                    <ul className="mt-2 list-disc pl-5">{s.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
                 </div>
             )}
 
