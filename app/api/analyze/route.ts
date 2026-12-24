@@ -13,7 +13,7 @@ import { serverSupabase, quotaError } from '@/lib/supabaseServer'
 import { replyUsd, isModelOption } from '@/lib/costing'
 import {
     type ECRow, type Charge, type LC, runLC, buildLC, applyRelease, parseVerdict, parseJSON,
-    mergeByKey, mergeECRows, entryKey, sortEntries, dateKey, normNo, subjectUnit, aboutAnotherUnit, flagUnknownNondh, parseChecks, esc, safeHtml, dropPlaceholderDocs, parseAlerts, unverifiedNumbers, mergeEntries, encumbranceStatus,
+    mergeByKey, mergeECRows, entryKey, sortEntries, dateKey, normNo, subjectUnit, aboutAnotherUnit, flagUnknownNondh, parseChecks, esc, safeHtml, dropPlaceholderDocs, parseAlerts, unverifiedNumbers, mergeEntries, encumbranceStatus, applyReview, reportBlockers,
 } from '@/lib/titleLogic'
 
 const AI = new Anthropic()
@@ -133,6 +133,8 @@ function buildECTable(rows: ECRow[], lc: LC): string {
     return h + '</table>'
 }
 
+// The EC result in the report's own words. "CLEAR" is kept for the overall status alone.
+const EC_RESULT: Record<string, string> = { 'CLEAR': 'NIL registered encumbrance', 'CLEAR WITH PRIOR RELEASE': 'NIL subsisting registered encumbrance (earlier charges released)', 'ENCUMBERED': 'registered encumbrance subsisting' }
 // The only two status lines of the EC section. "EC Result" is what the EC rows show; "Overall
 // Encumbrance Status" counts every charge found in any document.
 const encRows = (enc: { ecResult: string; overall: string; unreleased: string[] }) =>
@@ -699,10 +701,46 @@ TITLE CERTIFICATION RULE: an unconditional certificate requires ownership, title
 THE VERDICT IN YOUR CONTEXT IS FINAL — it was decided on the full analysis. Write the opinion that supports THAT verdict: certify in the standard language when it is "CLEAR AND MARKETABLE TITLE"; certify subject to the stated conditions when it is "CLEAR TITLE SUBJECT TO CONDITIONS"; decline to certify only when it is "INSUFFICIENT DOCUMENTATION FOR FINAL TITLE CERTIFICATION". Never reach a different conclusion from the verdict given.
 
 START: <hr><div class="ph">PART VI — LEGAL OPINION</div>
-RESULT: open the opinion by stating, in capitals, exactly one of CLEAR / QUALIFIED / NOT ESTABLISHED, then the reasons and the conditions.
+RESULT: open the opinion by stating, in capitals, exactly one of CLEAR / QUALIFIED / NOT ESTABLISHED, then the reasons and the conditions. Use that same word wherever the result is referred to again; it must agree with the final recommendation.
 CONSISTENCY: the opinion must agree with the alerts, the chain and the encumbrance status. Do not say that the chain is supported by registered deeds when those deeds were not produced — say what it rests on (the EC, the revenue record). Where a charge exists outside the EC, do not describe the property as free from encumbrances.
 
 END: after the legal opinion paragraph. Do NOT write the final recommendation — Part IX is generated separately.`
+
+// ================================================================
+// STEP 4 — FINAL REVIEW. A second, separate request checks the drafted report against the case
+// file. It corrects errors only: it returns exact spans of the draft with their replacements
+// (applied in code by applyReview), and the points a person must verify. It never rewrites.
+// ================================================================
+const REVIEW = `You are the final reviewer of a Legal Scrutiny Report for a bank. The DRAFT REPORT (HTML) is in the user message; its source material is the CASE FILE above. Correct errors only. Do not rewrite, shorten or restyle correct text, and do not add facts that are not in the sources.
+
+Check every item:
+1. Drafting notes, self-questions, reasoning, unfinished sentences, stray "..." and repeated text are removed.
+2. Every name, date, deed number, entry number, area and amount matches the source.
+3. Every "before", "after", "during" and "pending" statement is correct on the actual dates.
+4. The title chain is in order of deed, order or event date.
+5. Every document mentioned is in exactly one list, "produced" or "referred to but not produced", with the same status everywhere.
+6. No unproduced deed is described as if it was read.
+7. Areas from different documents are not combined, and units are complete and converted correctly (1 sq. yard = 0.836 sq. m.; H-AA-SS = H x 10000 + AA x 100 + SS sq. m.).
+8. The EC result says NIL or lists entries. There is only one overall status, and it is NOT CLEAR if any charge is unreleased. (The two status lines "D. EC Result" and "E. Overall Encumbrance Status" are printed by the system: do not change them; correct any OTHER sentence that disagrees with them.)
+9. Each case states who filed it, and any same-name link with the title chain is flagged.
+10. Different persons are not treated as one person.
+11. Every alert is a real risk, at the right level, and no serious point is left only in the title chain.
+12. BU and RERA are in the pre-disbursement list, and the existing-loan sequence is the same everywhere.
+13. The opinion uses one result word throughout and agrees with the final recommendation.
+14. All nine sections are present.
+15. No uploaded file names are printed.
+
+If the sources themselves conflict, keep the conflict as an alert. Do not choose a side.
+
+HOW TO RETURN YOUR WORK — corrections, not a rewritten report:
+- Each correction is one object: "find" = a span copied from the draft EXACTLY, character for character (include any HTML tags that lie inside the span), long enough to occur only where you mean it; "replace" = the corrected span; "why" = the reason in a few words, with the source and page.
+- To remove text, use an empty "replace". To move a chain bullet, remove the whole <li>...</li> in one correction and add it in another by replacing the neighbouring <li>...</li> with the two bullets in the right order.
+- Never remove or change a section heading. Keep corrections as small as the error.
+- What you cannot settle from the case file is NOT corrected: put it in "verify".
+
+Output ONLY this JSON, nothing before or after it:
+{"edits":[{"find":"","replace":"","why":""}],"verify":["point a person must verify, with the document and page number"]}
+If nothing needs correcting, return {"edits":[],"verify":[...]}.`
 
 // ================================================================
 // STEP 3E — PARTS VII-IX (documents required before and after disbursement, final recommendation)
@@ -711,7 +749,7 @@ const S3D2 = `Generate HTML for PART VII, PART VIII and PART IX ONLY. Formal Eng
 Every item is ONE line: <li><strong>[Document Name]</strong> — [one-line purpose, naming the deed / order / lender / entry number it concerns]</li>. List only what applies to THIS matter; never list a document that was produced as if it were missing.
 
 <hr><div class="ph">PART VII — DOCUMENTS REQUIRED PRE-DISBURSEMENT</div>
-<ol>[Go through this list and include each item that applies and is not already produced: the present owner's acquisition deeds | the builder's title deeds | the root of title | the development agreement | the agreement with the purchaser | the draft sale deed | court and revenue orders with their PRESENT status | N.A. order | sanctioned plan | Commencement Certificate | BU / occupancy permission | RERA certificate, or the basis on which the project is exempt | current 7/12 and 8-A | society NOC | tax receipts | NOC of every lender with a charge.
+<ol>[Go through this list and include each item that applies and is not already produced: the present owner's acquisition deeds | the builder's title deeds | the root of title | the development agreement | the agreement with the purchaser | the draft sale deed | court and revenue orders with their PRESENT status | N.A. order | sanctioned plan | Commencement Certificate | BU / occupancy permission | RERA certificate, or the basis on which the project is exempt | current 7/12 and 8-A | society NOC | tax receipts | NOC of every lender with a charge | a corrected search report, where the Title Search Report among the documents is contradicted by a produced document.
 BU permission and the RERA certificate (or basis of exemption) ALWAYS belong in this list — never in Part VIII.
 EXISTING LOAN ON THE PROPERTY: where a lender holds the title deeds or has a charge, add this item: obtain that lender's foreclosure / outstanding letter before disbursement; pay the outstanding amount DIRECTLY to that lender and only the balance to the seller; the No Due Certificate and the original deeds are then collected from that lender.]</ol>
 
@@ -929,6 +967,10 @@ const COMPARE_RULES = `=== HOW TO COMPARE THE DOCUMENTS (applies to every part o
 (h) Do not list something as an error in another advocate's search report unless a produced document contradicts it; name that document.
 (i) Never explain away a contradiction with an assumption. State both readings and write "to be confirmed".
 (j) Refer to every document by its TYPE, NUMBER and DATE. Never print the name of an uploaded file (such as "lod.pdf") anywhere in the report.
+(k) FINISHED STATEMENTS ONLY. Do all checking before you write. The report carries no reasoning, no self-questions ("Is it ...? No"), no drafting notes, no unfinished sentences and no "...".
+(l) Every document mentioned anywhere in the report is in exactly ONE of the two lists of Part III — produced, or referred to but not produced — and has that status wherever it is mentioned.
+(m) LITIGATION PARTIES: for each case state who filed it and who the opposite party is. Where the person who filed it bears the same name as a former owner, heir, seller or partner in the chain, say so in the alert and ask that the identity be confirmed. When comparing dates, include the date on which the case was decided.
+(n) THE EC RESULT is written "NIL" (or lists the entries) — never "CLEAR". "CLEAR" / "NOT CLEAR" belong only to the Overall Encumbrance Status, which is printed once, by the system.
 `
 
 // ================================================================
@@ -1282,7 +1324,7 @@ export async function POST(req: NextRequest) {
             'EC Period: ' + (ecMetas.map(m => m.ec_from + ' to ' + m.ec_to).join(' | ') || 'NOT PROVIDED'),
             'EC Rows: ' + ecRows.length,
             ...(ecRows.some((r: any) => r.area) ? ['Areas printed in the EC rows (these come from the registered documents themselves — where another document gives a different area for the same unit, state both and say the registered deed governs): ' + ecRows.filter((r: any) => r.area).map((r: any) => str(r.col1_type, 60) + ' No.' + str(r.col6_deed_no, 40) + ' dated ' + str(r.col5_date, 20) + ': ' + str(r.area, 200)).join(' | ')] : []),
-            'EC result (EC rows only — never call this the overall status): ' + (ecRead ? lc.status : 'NOT DETERMINED — no EC was read'),
+            'EC result (EC rows only — never call this the overall status, and never write it as "CLEAR"): ' + (ecRead ? EC_RESULT[lc.status] || lc.status : 'NOT DETERMINED — no EC was read'),
             'Summary: ' + (ecRead ? lc.summary : 'Encumbrance position not verified'),
             'Active: ' + (lc.active.length === 0 ? 'NONE' : lc.active.map(x => x.lender + ' Deed:' + x.deed_no + ' Date:' + x.date).join(' | ')),
             'Released: ' + (lc.released.length === 0 ? 'NONE' : lc.released.map(x => x.lender + ' RELEASED vide Deed No.' + x.release_deed_no + ' dated ' + x.release_date).join(' | ')),
@@ -1295,7 +1337,7 @@ export async function POST(req: NextRequest) {
         const ecCrossVerifyLine = 'EC for cross-verification only — E-Application No.: ' +
             (ecMetas.map(m => m.ec_app_number).join(', ') || 'NOT PROVIDED') +
             ' | Period: ' + (ecMetas.map(m => m.ec_from + ' to ' + m.ec_to).join(' | ') || 'NOT PROVIDED') +
-            ' | EC result (EC rows only, not the overall position): ' + lc.status +
+            ' | EC result (EC rows only, not the overall position): ' + (EC_RESULT[lc.status] || lc.status) +
             '. Use this ONLY to write the single closing sentence; do NOT create chain paragraphs from it.'
 
         let revGT = ''
@@ -1674,9 +1716,40 @@ export async function POST(req: NextRequest) {
         // A purchase is a RESALE when an individual owner sells and a BUILDER PURCHASE when the builder sells,
         // whatever case type was chosen on the form.
         const purchaseType = /^(builder_purchase|resale)$/.test(caseType) ? (meta.sellerType === 'INDIVIDUAL' ? 'resale' : meta.sellerType === 'BUILDER' ? 'builder_purchase' : caseType) : caseType
-        const html = buildReport(refNo, appId, today, bankName, loanMap[purchaseType] || loanType,
-            part1 + part2 + p1 + part3 + ecBlock + p3 + p4
-        )
+        let reportBody = part1 + part2 + p1 + part3 + ecBlock + p3 + p4
+        // ── STEP 4: the final review ──
+        // Bounded in time: the whole request has 300 seconds, and a report is never lost to its own
+        // review. If there is no room left, or the review fails, the draft goes out unreviewed — and says so.
+        const review: { changes: { from: string; to: string; why: string; applied: boolean }[]; verify: string[]; note: string } = { changes: [], verify: [], note: '' }
+        const roomMs = 285000 - (Date.now() - T0)
+        if (roomMs < 45000) review.note = 'The automatic final review was skipped: the report took too long to generate.'
+        else try {
+            const TS4 = Date.now()
+            const rv = await Promise.race([
+                ask({ model: M.write, effort: 'low', max_tokens: 6000, shared: CASE_FILE, system: USE_CASE_FILE + REVIEW, messages: [{ role: 'user', content: 'DRAFT REPORT:\n' + reportBody }] }),
+                new Promise<null>(r => setTimeout(() => r(null), roomMs)),
+            ])
+            if (!rv) review.note = 'The automatic final review did not finish in time and was not applied.'
+            else {
+                const parsed = parseJSON(T(rv, 'final review'))
+                if (!parsed) review.note = 'The automatic final review returned an unreadable reply and was not applied.'
+                else {
+                    const done = applyReview(reportBody, parsed.edits)
+                    reportBody = normTerms(done.html); review.changes = done.changes
+                    review.verify = (Array.isArray(parsed.verify) ? parsed.verify : []).slice(0, 40).map((x: any) => str(x, 500)).filter(Boolean)
+                }
+            }
+            console.log('TIMING phase D (final review): ' + secs(TS4) + ' | corrections applied=' + review.changes.filter(c => c.applied).length + ' not found=' + review.changes.filter(c => !c.applied).length + ' to verify=' + review.verify.length)
+        } catch (e: any) { review.note = 'The automatic final review failed (' + str(e?.message || e, 150) + ') and was not applied.'; console.log('REVIEW err:', e?.message || e) }
+
+        // A report with a missing section, two overall statuses or drafting leftovers is marked as a draft
+        // on its first page, so it cannot go to a bank as a finished report.
+        const blockers = reportBlockers(reportBody)
+        if (blockers.length) {
+            console.log('BLOCKED: ' + blockers.join(' | '))
+            reportBody = '<div style="border:2px solid #b91c1c;color:#b91c1c;padding:12px 16px;margin:0 0 24px;font-family:Arial,sans-serif;font-size:13px;line-height:1.6;"><strong>DRAFT — NOT TO BE SENT TO THE BANK.</strong> Automatic checks found:<ul style="margin:6px 0 0 18px;">' + blockers.map(b => '<li>' + esc(b) + '</li>').join('') + '</ul>Generate the report again, or have it corrected and verified by an advocate.</div>' + reportBody
+        }
+        const html = buildReport(refNo, appId, today, bankName, loanMap[purchaseType] || loanType, reportBody)
 
         // ── THE FIVE CHECKS ──
         // Read from the analysis, then corrected by what the CODE knows for certain: no EC read or a
@@ -1698,7 +1771,8 @@ export async function POST(req: NextRequest) {
             conditions: parsedChecks.conditions.slice(0, 30).map(x => str(x, 400)),
             encumbrance: { status: ecRead ? lc.status : 'NOT DETERMINED', active: lc.active.length, released: lc.released.length, overall: enc.overall, outside: enc.unreleased.length },
             ecRows: ecRows.length, mutationEntries: validNondh.size,
-            alerts: parseAlerts(p3),
+            alerts: parseAlerts(reportBody.match(/<div class="ph">PART V — ALERTS[\s\S]*?(?=<hr>\s*<div class="ph">PART VI)/)?.[0] || p3),
+            review, blockers,
         }
 
         const scanUsage = body.scanUsage || {}

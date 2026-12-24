@@ -11,7 +11,7 @@ import { kindOf } from '@/lib/docKinds'
 import { viewUrl, fmtBytes } from '@/lib/documents'
 
 interface Check { key: string; label: string; ok: boolean | null; reason: string }
-interface Summary { verdict: string; verdictLabel: string; checks: Check[]; established: number; total: number; conditions: string[]; ecRows?: number; mutationEntries?: number; alerts?: { severity: string; title: string; text: string; direction: string }[] }
+interface Summary { verdict: string; verdictLabel: string; checks: Check[]; established: number; total: number; conditions: string[]; ecRows?: number; mutationEntries?: number; alerts?: { severity: string; title: string; text: string; direction: string }[]; blockers?: string[]; review?: { changes: { from: string; to: string; why: string; applied: boolean }[]; verify: string[]; note: string } }
 interface Report {
     id: string; created_at: string; updated_at?: string; case_type: string; applicant_name: string; bank_name: string
     property_address: string; app_id: string; verdict: string; report_html?: string; version?: number
@@ -114,6 +114,15 @@ export default function ReportDetailPage() {
                 </div>
                 <span className={`stamp flex-none self-start md:self-auto ${stampTone}`}>{stampLines.map(l => <span key={l}>{l}</span>)}</span>
             </section>
+
+            {/* a report the automatic checks stopped: it is a draft, and says so on its first page */}
+            {s?.blockers && s.blockers.length > 0 && (
+                <div className="note note-stop mt-6">
+                    <div className="font-medium">This report is marked as a draft and must not be sent to the bank.</div>
+                    <ul className="mt-2 list-disc pl-5">{s.blockers.map((b, i) => <li key={i}>{b}</li>)}</ul>
+                    <div className="mt-2">Revise the report to generate it again, or have it corrected and verified by an advocate.</div>
+                </div>
+            )}
 
             {/* the documents behind the report */}
             <section className="card mt-6">
@@ -241,6 +250,35 @@ export default function ReportDetailPage() {
                                         </li>
                                     ))}
                                 </ul>
+                            </>
+                        )}
+                        {/* the final review: internal, never printed in the report */}
+                        {s.review && (s.review.note || s.review.changes.length > 0 || s.review.verify.length > 0) && (
+                            <>
+                                <h3 className="section-title mt-6 border-t border-line pt-5">Final review <span className="meta ml-2">internal, not printed in the report</span></h3>
+                                {s.review.note && <p className="mt-2 text-[14px] leading-[22px] text-ink-2">{s.review.note}</p>}
+                                {s.review.verify.length > 0 && (
+                                    <>
+                                        <div className="mt-3 text-[14px] leading-6 font-medium text-ink">To be verified by a person</div>
+                                        <ul className="mt-1 flex flex-col gap-1.5">
+                                            {s.review.verify.map((x, i) => <li key={i} className="flex gap-2.5 text-[14px] leading-[22px] text-ink"><span className="mt-2 h-1.5 w-1.5 flex-none rounded-full bg-bar-caution" /><span>{x}</span></li>)}
+                                        </ul>
+                                    </>
+                                )}
+                                {s.review.changes.length > 0 && (
+                                    <>
+                                        <div className="mt-4 text-[14px] leading-6 font-medium text-ink">Corrections made to the draft</div>
+                                        <ul className="mt-1">
+                                            {s.review.changes.map((c, i) => (
+                                                <li key={i} className="border-t border-line py-2.5 text-[14px] leading-[22px] first:border-t-0">
+                                                    <div className="text-ink-3 line-through">{c.from}</div>
+                                                    <div className="text-ink">{c.to || '(removed)'}</div>
+                                                    <div className="meta">{c.why}{c.applied ? '' : ' · not applied automatically, check by hand'}</div>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </>
+                                )}
                             </>
                         )}
                         <p className="meta mt-6">The count shows how many of the five named checks stand. It is not a score or a probability</p>

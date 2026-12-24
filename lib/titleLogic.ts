@@ -363,3 +363,37 @@ export function encumbranceStatus(lc: LC, ecRead: boolean, chargesLine: any): { 
                 : 'NOT CLEAR, charges outside EC pending release'
     return { ecResult, overall, clear, unreleased }
 }
+
+// ── the final review of a drafted report ────────────────────────────────────────────────
+// The reviewer does not rewrite the report. It returns corrections, each an exact span of the
+// draft and its replacement, and they are applied here. A span that is not found is not applied
+// (and is reported), so a correction can never damage text it did not quote. Section headings
+// cannot be removed.
+export interface ReviewChange { from: string; to: string; why: string; applied: boolean }
+export function applyReview(html: string, edits: any): { html: string; changes: ReviewChange[] } {
+    let out = String(html || '')
+    const changes: ReviewChange[] = []
+    for (const e of (Array.isArray(edits) ? edits : []).slice(0, 80)) {
+        const from = String(e?.find ?? ''), to = safeHtml(String(e?.replace ?? '')), why = String(e?.why ?? '').slice(0, 300)
+        if (from.trim().length < 6 || from.length > 4000 || from === to) continue
+        const heads = (s: string) => (s.match(/<div class="ph">[^<]*<\/div>/g) || []).join('|')
+        const ok = out.includes(from) && heads(from) === heads(to)
+        if (ok) out = out.split(from).join(to)
+        changes.push({ from: from.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 400), to: to.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 400), why, applied: ok })
+    }
+    return { html: out, changes }
+}
+// What must never reach a bank: a missing section, a second overall encumbrance status, a
+// self-question or an unfinished sentence left in the text, a section that failed to generate.
+export function reportBlockers(body: any): string[] {
+    const html = String(body || ''), text = html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ')
+    const out: string[] = []
+    const missing = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX'].filter(n => !new RegExp('<div class="ph">\\s*PART ' + n + ' —').test(html))
+    if (missing.length) out.push('Missing section(s): Part ' + missing.join(', Part '))
+    const overall = new Set([...text.matchAll(/Overall Encumbrance Status\s*:?\s*(NOT CLEAR|CLEAR)/g)].map(m => m[1]))
+    if (overall.size > 1) out.push('Two different overall encumbrance statuses are printed (CLEAR and NOT CLEAR)')
+    if (/\?\s+No\b/.test(text)) out.push('A self-question is left in the text ("? No")')
+    if (/\.{3,}|…/.test(text)) out.push('An unfinished sentence or stray "..." is left in the text')
+    if (/could not be generated/i.test(text)) out.push('A section could not be generated')
+    return out
+}
