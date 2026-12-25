@@ -49,7 +49,7 @@ console.log('HTTP', res.status, ' took', ((Date.now()-t0)/1000).toFixed(1)+'s')
 if (!j.success) { console.log('API error:', j.error); process.exit(1) }
 
 const html = j.report || ''
-const partIV = html.slice(html.search(/PART IV\s*[—-]/i), html.search(/PART V\s*[—-]\s*ALERTS/i))
+const partIV = html.slice(html.search(/PART IV\s*[—-]/i), html.search(/PART V\s*[—-]\s*LEGAL OPINION/i))
 const fails = []
 const check = (title, rows) => {
   console.log('\n=== ' + title + ' ===')
@@ -76,17 +76,15 @@ check('EC COMES ONLY FROM AN EC', {
   'No unconditional CLEAR without an EC': j.verdict !== 'CLEAR',
 })
 
-// MASTER SPEC §12 — the nine fixed Parts, in order.
+// MASTER SPEC §12 — the seven fixed Parts, in order.
 const PARTS = [
   ['PART I', /PART I\s*[—-]\s*BORROWER, MORTGAGOR AND CURRENT OWNERSHIP/i],
   ['PART II', /PART II\s*[—-]\s*PROPERTY DESCRIPTION ALONG WITH BOUNDARIES/i],
   ['PART III', /PART III\s*[—-]\s*DESCRIPTION OF DOCUMENTS VERIFIED/i],
   ['PART IV', /PART IV\s*[—-]\s*CHRONOLOGICAL TITLE CHAIN/i],
-  ['PART V', /PART V\s*[—-]\s*ALERTS/i],
-  ['PART VI', /PART VI\s*[—-]\s*LEGAL OPINION/i],
-  ['PART VII', /PART VII\s*[—-]\s*DOCUMENTS REQUIRED PRE-DISBURSEMENT/i],
-  ['PART VIII', /PART VIII\s*[—-]\s*DOCUMENTS REQUIRED POST-DISBURSEMENT/i],
-  ['PART IX', /PART IX\s*[—-]\s*FINAL RECOMMENDATION/i],
+  ['PART V', /PART V\s*[—-]\s*LEGAL OPINION/i],
+  ['PART VI', /PART VI\s*[—-]\s*DOCUMENTS REQUIRED PRE-DISBURSEMENT/i],
+  ['PART VII', /PART VII\s*[—-]\s*DOCUMENTS REQUIRED POST-DISBURSEMENT/i],
 ]
 let prev = -1, ordered = true
 const structure = {}
@@ -103,7 +101,8 @@ check('REPORT STRUCTURE (master spec §12)', {
   'Part IV has the EC sub-section': /Details of Encumbrance Certificate/i.test(html),
   // Removed from the report on request (commit 66a3f6b) — they must stay out.
   'Removed sub-sections stay out': !/Regulatory and Statutory Compliance|Summary of Title Chain|Lending Risk Tier/i.test(html),
-  'Final recommendation uses spec wording': /CLEAR AND MARKETABLE TITLE|CLEAR TITLE SUBJECT TO CONDITIONS|INSUFFICIENT DOCUMENTATION FOR FINAL TITLE CERTIFICATION/i.test(html),
+  'No alerts, final recommendation or unproduced documents printed': !/class="ib"|>ALERTS<|FINAL RECOMMENDATION|Referred to but not produced/i.test(html),
+  'Alerts returned for the report page': (j.summary?.alerts || []).length > 0,
   'Old "TITLE NOT CLEAR" wording gone': !/TITLE NOT CLEAR/i.test(html),
   'No "paiki" inside the property description': !/class="prop-para"[^>]*>[^<]*\bpaiki\b/i.test(html),
   'No section failed to generate': !/could not be generated/i.test(html),

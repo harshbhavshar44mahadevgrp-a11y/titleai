@@ -76,7 +76,7 @@ export function Statement() {
 /* ── Numbers ─────────────────────────────────────────────────────────────────────────────── */
 
 const STATS = [
-    { to: 9, prefix: '', suffix: '', label: 'Parts in every report', description: 'Always in the same order, from ownership to the final recommendation' },
+    { to: 7, prefix: '', suffix: '', label: 'Parts in every report', description: 'Always in the same order, from ownership to the documents required' },
     { to: 5, prefix: '3–', suffix: ' min', label: 'From upload to draft', description: 'The title chain, the encumbrance position and a verdict' },
     { to: 5, prefix: '', suffix: '', label: 'Case types', description: 'Builder purchase, resale, balance transfers and loan against property' },
 ]
@@ -199,18 +199,16 @@ export function HowItWorks() {
 
 /* ── The report: its real contents page ──────────────────────────────────────────────────── */
 
-// Page numbers are those of the sample report.
+// Page numbers are indicative.
 const PARTS: [string, string, string][] = [
     ['I', 'Borrower, mortgagor and current ownership', '1'],
     ['II', 'Property description along with boundaries', '1'],
     ['III', 'Documents verified and scrutinised', '2'],
     ['IV', 'Chronological title chain', '3'],
     ['', 'Encumbrance Certificate, row by row', '5'],
-    ['V', 'Alerts', '6'],
-    ['VI', 'Legal opinion', '7'],
-    ['VII', 'Documents required before disbursement', '8'],
-    ['VIII', 'Documents required after disbursement', '8'],
-    ['IX', 'Final recommendation', '9'],
+    ['V', 'Legal opinion', '6'],
+    ['VI', 'Documents required before disbursement', '7'],
+    ['VII', 'Documents required after disbursement', '7'],
 ]
 
 export function ReportContents() {
@@ -218,9 +216,9 @@ export function ReportContents() {
         <section id="report" className="py-24 md:py-32 px-6 md:px-12 bg-luxury-bg">
             <div className="max-w-7xl mx-auto grid lg:grid-cols-12 gap-12 lg:gap-16 items-start">
                 <div className="lg:col-span-5 lg:sticky lg:top-28">
-                    <SectionHeading eyebrow="The report • 9 parts"
-                        title={<>Nine parts, <em className="font-medium text-luxury-gold">always in the same order</em></>}
-                        description="The title chain is built from the revenue record and the registered deeds, oldest entry first. The EC is set out row by row with the status of every charge. What is missing is listed, not glossed over." />
+                    <SectionHeading eyebrow="The report • 7 parts"
+                        title={<>Seven parts, <em className="font-medium text-luxury-gold">always in the same order</em></>}
+                        description="The title chain is built from the revenue record and the registered deeds, oldest entry first. The EC is set out row by row with the status of every charge. The documents still needed are listed, before and after disbursement." />
                     <p className="mt-5 text-[15px] md:text-base text-luxury-muted leading-relaxed max-w-2xl">Open the report in the browser, print it, or save it as a PDF.</p>
                 </div>
 

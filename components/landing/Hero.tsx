@@ -96,12 +96,12 @@ function TitleReport({ className = '', style }: { className?: string; style?: Re
                 </section>
 
                 <section>
-                    <RH n="V" t="Alerts · EC row by row" />
+                    <RH n="IV" t="EC row by row" />
                     <Row k="Active mortgages" v="NIL" />
                     <Row k="Released mortgages" v={<>1 · 2019 {OK}</>} />
                     <Row k="Lis pendens" v="NIL" />
                     <Row k="Attachments" v="NIL" />
-                    <div className="mt-5"><RH n="VI" t="Legal opinion" /></div>
+                    <div className="mt-5"><RH n="V" t="Legal opinion" /></div>
                     <p className="font-serif text-[15px] leading-snug text-luxury-text">
                         On scrutiny of the records above, the title of the owner is
                     </p>
@@ -217,7 +217,7 @@ export function Hero({ ready = true }: { ready?: boolean }) {
                             <dd className="mt-1.5 text-[13px] text-luxury-muted leading-relaxed">from upload to a draft you can check against the papers</dd>
                         </div>
                         <div className="pt-5 border-t border-luxury-beige">
-                            <dt className="font-serif text-4xl font-semibold text-luxury-text leading-none">9 parts</dt>
+                            <dt className="font-serif text-4xl font-semibold text-luxury-text leading-none">7 parts</dt>
                             <dd className="mt-1.5 text-[13px] text-luxury-muted leading-relaxed">in every report, always in the same order</dd>
                         </div>
                     </dl>

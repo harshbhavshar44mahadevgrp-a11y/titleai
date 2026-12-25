@@ -165,7 +165,7 @@ function parseMeta(t: string) { const b = t.match(/---META---\s*([\s\S]*?)---END
 // The code is read from the analysis' dedicated FINAL_VERDICT line by parseVerdict (titleLogic).
 // The master spec's wording is applied at RENDER time via VERDICT_LABEL.
 
-// §12 PART IX offers exactly two recommendations. §1's Title Certification Rule supplies the
+// The verdict offers exactly two certifications. §1's Title Certification Rule supplies the
 // third outcome — where ownership, continuity, encumbrance, revenue reconciliation and
 // mortgageability are NOT all established, the report must not certify at all.
 const VERDICT_LABEL: Record<string, string> = {
@@ -375,7 +375,7 @@ PERMANENT RULES — NEVER BREAK:
 NON-NEGOTIABLE PRINCIPLES (apply to everything you produce):
 - Never assume facts. Never create facts. Never invent ownership, dates, survey numbers or legal events.
 - Never certify title continuity where documentary support is missing. Never suppress an adverse finding.
-- Keep these four apart and never blend them: VERIFIED FACTS (Part IV) | MISSING INFORMATION (Parts VII/VIII) | LEGAL ISSUES (Part V) | LEGAL CONCLUSIONS (Parts VI and IX).
+- Keep these four apart and never blend them: VERIFIED FACTS (Part IV) | MISSING INFORMATION (Parts VI/VII) | LEGAL ISSUES (the alerts) | LEGAL CONCLUSIONS (Part V).
 - Confidence tiers, used exactly as named: MEDIUM CONFIDENCE = supported by a registered document AND a government record AND the EC AND the revenue record. LOW CONFIDENCE = supported by a single document only. NO CONFIDENCE = unsupported. There is no "HIGH" tier.
 - TITLE CERTIFICATION RULE: certify an UNCONDITIONAL clear title ONLY when ownership, title continuity, encumbrance position, revenue reconciliation and mortgageability are ALL established. Where ownership and continuity are established but one of the others is still open, certify SUBJECT TO that condition. Where title itself cannot be certified (see THE THREE VERDICTS below), the report must state exactly: INSUFFICIENT DOCUMENTATION FOR FINAL TITLE CERTIFICATION.
 - Revenue entries are CORROBORATIVE evidence, never conclusive proof of title. Revenue records are not mandatory for reconstruction where other produced documents establish the position; equally, a certified mutation entry does not require a matching deed, nor a deed a matching mutation entry.
@@ -419,12 +419,12 @@ ENTRY COVERAGE: The Revenue Record Ground Truth lists the Mutation/FERFAR entrie
 EC ANALYSIS FORMAT (exactly like this):
 EC bearing E-Application No. [APP_NO] dated [DATE] for search period [FROM] to [TO] issued by Inspector General of Registration, Revenue Department, Government of Gujarat. [N] registered transactions found on row-by-row examination.
 
-PART VI LEGAL OPINION (standard certifying language, to be used only when the title genuinely is clear):
+PART V LEGAL OPINION (standard certifying language, to be used only when the title genuinely is clear):
 "On perusal of the copies of documents referred to herein above, which I believe to be true and genuine and on examination of the entire chain of the documents and what is stated herein above, I do hereby certify that the right, title and interest of [CURRENT OWNER] in respect of the property described hereinabove are covered with all respective Title Deeds the above referred property is legal, clear, marketable, free from anomalies, valid and after the execution and registration of Sale Deed unto and in favour of [APPLICANT], He/She/They will have legal, clear, marketable, free from anomalies, valid and binding on the Mortgagor and a valid Registered Mortgage can be created, beyond reasonable doubt.
 The said immovable property is enforceable under SARFAESI Act, and further no permission for creation of mortgage is required to be obtained from any government authority.
 The property can be accepted by the way of SECURITY for the loan/advances granted or to be granted and a valid Equitable/Registered Mortgage can be created over the said property in favour of your bank."
 
-MORTGAGEABILITY (Part VI): classify the property as exactly one of — Mortgageable / Conditionally Mortgageable / Not Mortgageable — and state the lending risk on the two permitted tiers: MODERATE or LOW. Keep the reasoning short and summarised, not exhaustive prose.
+MORTGAGEABILITY (Part V): classify the property as exactly one of — Mortgageable / Conditionally Mortgageable / Not Mortgageable — and state the lending risk on the two permitted tiers: MODERATE or LOW. Keep the reasoning short and summarised, not exhaustive prose.
 
 ENCUMBRANCE SOURCE RULE: the encumbrance position (which charges are active, which are released) is
 taken ONLY from the EC GROUND TRUTH block, which is built solely from the file the user uploaded
@@ -538,10 +538,9 @@ omit it because you are unsure what to call it.
 ORDER: chronological — earliest document first, latest last. Never randomised. A document whose
 date cannot be determined goes LAST — ordering must never cause a document to be dropped.
 
-AFTER the produced documents, add ONE more list — the documents that are only REFERRED TO in the produced files (in a recital, a Title Search Report, a List of Documents, an EC row, a mutation entry) and matter to the title, but were not themselves produced. This is the ONLY place where such a document may appear in Part III:
-<div class="sph">Referred to but not produced</div>
-<div class="dr"><p><span class="dn">1.</span> [document type, number and date] — referred to in [the produced document that mentions it].</p></div>
-One <div class="dr"> per document, each once. If there is none, leave this whole list out, heading included.
+NOTHING ELSE goes in this Part: a document that is only mentioned inside a produced file (a recital, a
+Title Search Report, a List of Documents, an EC row, a mutation entry) was not produced and is NOT
+listed here. Write no second list and no sub-heading.
 
 START: <hr><div class="ph">PART III — DESCRIPTION OF DOCUMENTS VERIFIED / SCRUTINIZED</div>
 <p>The following documents have been produced for examination and scrutiny:</p>
@@ -636,19 +635,16 @@ START: <hr><div class="ph">PART IV — CHRONOLOGICAL TITLE CHAIN AND HISTORY OF 
 END: after the closing </ul>. The EC details (the sub-heading and the row-by-row table) are emitted by the system and follow your output — do not write them yourself, and write no summary or closing paragraph after the list.`
 
 // ================================================================
-// STEP 3C2 — PART V (ALERTS). Printed in the report and also shown on the report page (summary.alerts).
-// This used to share a call with the EC narrative, the regulatory table and the title-chain
-// summary. Those three sections were dropped from the report, so only the alerts remain.
+// STEP 3C2 — ALERTS. NOT printed in the report: saved as summary.alerts and shown on the report page.
 // ================================================================
-const S3C2 = `Generate HTML for PART V — ALERTS ONLY. Formal English, NEVER Gujarati script.
+const S3C2 = `Generate HTML for the ALERTS ONLY. They are shown to the advocate on the website and are NOT printed in the report. Formal English, NEVER Gujarati script.
 ${FIDELITY}
-Write nothing before the PART V header and nothing after the last alert. The Part IV EC details
+Write no heading, nothing before the first alert and nothing after the last alert. The Part IV EC details
 (sub-heading and row-by-row table) are emitted by the system — do not write or repeat them, and do
 not add any regulatory-compliance table or title-chain summary of your own.
 
 CORE RULE: Never assume facts. Never create facts. Never suppress an adverse finding.
 
-<hr><div class="ph">PART V — ALERTS</div>
 [Each alert, most severe first, as concise standalone text with NO surrounding commentary — no preamble, no closing remark. Format:
 CRITICAL/HIGH: <div class="ib"><div><span class="sh">CRITICAL</span></div><div class="it">N. [Title]</div><p>[the finding — 2-3 sentences with exact deed/entry numbers]</p><p><span class="sg">Source:</span> [the document, EC row or entry it comes from, with the page number]</p><p><span class="sg">Risk:</span> [what it means for the bank's security]</p><p><span class="sg">Direction:</span> [action required]</p></div>
 Order: every CRITICAL alert first, then HIGH, then MODERATE, then LOW.
@@ -690,9 +686,9 @@ END: after the last alert.`
 // ================================================================
 // STEP 3D — PARTS VII-XI SYSTEM
 // ================================================================
-const S3D1 = `Generate HTML for PART VI — LEGAL OPINION ONLY. Formal English. Keep it summarised — this is an opinion, not a restatement of the file.
+const S3D1 = `Generate HTML for PART V — LEGAL OPINION ONLY. Formal English. Keep it summarised — this is an opinion, not a restatement of the file.
 
-<hr><div class="ph">PART VI — LEGAL OPINION</div>
+<hr><div class="ph">PART V — LEGAL OPINION</div>
 <p>[Legal opinion — 4 to 6 sentences. If the title is clear, expressly state that: legal title is established; marketable title is established; mortgageable title is established; SARFAESI enforceability is established; and the security is acceptable. If defects exist, issue a QUALIFIED opinion instead and state the defect. Cover: whether ownership and title continuity are established from the revenue record mutation chain and the documents produced; the encumbrance/mortgage position (subsisting or fully discharged, with the release/reconveyance deed if any); and any conditions the bank must satisfy. Do not repeat the chain — state its conclusion.]</p>
 
 ABSOLUTE RULE: NEVER issue an unconditional approval when a CRITICAL risk exists (e.g. a TITLE BREAK, or any ownership transition unsupported by documentary evidence). In that event the opinion must be qualified and the report must not certify a clear and marketable title.
@@ -700,34 +696,34 @@ TITLE CERTIFICATION RULE: an unconditional certificate requires ownership, title
 
 THE VERDICT IN YOUR CONTEXT IS FINAL — it was decided on the full analysis. Write the opinion that supports THAT verdict: certify in the standard language when it is "CLEAR AND MARKETABLE TITLE"; certify subject to the stated conditions when it is "CLEAR TITLE SUBJECT TO CONDITIONS"; decline to certify only when it is "INSUFFICIENT DOCUMENTATION FOR FINAL TITLE CERTIFICATION". Never reach a different conclusion from the verdict given.
 
-START: <hr><div class="ph">PART VI — LEGAL OPINION</div>
-RESULT: open the opinion by stating, in capitals, exactly one of CLEAR / QUALIFIED / NOT ESTABLISHED, then the reasons and the conditions. Use that same word wherever the result is referred to again; it must agree with the final recommendation.
-CONSISTENCY: the opinion must agree with the alerts, the chain and the encumbrance status. Do not say that the chain is supported by registered deeds when those deeds were not produced — say what it rests on (the EC, the revenue record). Where a charge exists outside the EC, do not describe the property as free from encumbrances.
+START: <hr><div class="ph">PART V — LEGAL OPINION</div>
+RESULT: open the opinion by stating, in capitals, exactly one of CLEAR / QUALIFIED / NOT ESTABLISHED, then the reasons and the conditions. Use that same word wherever the result is referred to again.
+CONSISTENCY: the opinion must agree with the chain and the encumbrance status. The alerts are NOT printed in the report, so never refer the reader to them: state every defect that qualifies the title here, in the opinion itself. Do not say that the chain is supported by registered deeds when those deeds were not produced — say what it rests on (the EC, the revenue record). Where a charge exists outside the EC, do not describe the property as free from encumbrances.
 
-END: after the legal opinion paragraph. Do NOT write the final recommendation — Part IX is generated separately.`
+END: after the legal opinion paragraph. Do NOT write a final recommendation or a disbursement direction.`
 
 // ================================================================
 // STEP 4 — FINAL REVIEW. A second, separate request checks the drafted report against the case
 // file. It corrects errors only: it returns exact spans of the draft with their replacements
 // (applied in code by applyReview), and the points a person must verify. It never rewrites.
 // ================================================================
-const REVIEW = `You are the final reviewer of a Legal Scrutiny Report for a bank. The DRAFT REPORT (HTML) is in the user message; its source material is the CASE FILE above. Correct errors only. Do not rewrite, shorten or restyle correct text, and do not add facts that are not in the sources.
+const REVIEW = `You are the final reviewer of a Legal Scrutiny Report for a bank. The DRAFT REPORT (HTML) is in the user message, followed by an ALERTS block that is shown on the website and never printed in the report; its source material is the CASE FILE above. Correct errors only. Do not rewrite, shorten or restyle correct text, and do not add facts that are not in the sources.
 
 Check every item:
 1. Drafting notes, self-questions, reasoning, unfinished sentences, stray "..." and repeated text are removed.
 2. Every name, date, deed number, entry number, area and amount matches the source.
 3. Every "before", "after", "during" and "pending" statement is correct on the actual dates.
 4. The title chain is in order of deed, order or event date.
-5. Every document mentioned is in exactly one list, "produced" or "referred to but not produced", with the same status everywhere.
+5. Part III lists only documents that were produced, and every document has the same status (produced, or not produced) everywhere. Never add an unproduced document to Part III.
 6. No unproduced deed is described as if it was read.
 7. Areas from different documents are not combined, and units are complete and converted correctly (1 sq. yard = 0.836 sq. m.; H-AA-SS = H x 10000 + AA x 100 + SS sq. m.).
 8. The EC result says NIL or lists entries. There is only one overall status, and it is NOT CLEAR if any charge is unreleased. (The two status lines "D. EC Result" and "E. Overall Encumbrance Status" are printed by the system: do not change them; correct any OTHER sentence that disagrees with them.)
 9. Each case states who filed it, and any same-name link with the title chain is flagged.
 10. Different persons are not treated as one person.
 11. Every alert is a real risk, at the right level, and no serious point is left only in the title chain.
-12. BU and RERA are in the pre-disbursement list, and the seller's-loan sequence is the same everywhere. No direction tells the Bank to pay a developer's project lender.
-13. The opinion uses one result word throughout and agrees with the final recommendation.
-14. All nine sections are present.
+12. Parts VI and VII list only documents the borrower can submit, plus the List of Documents (LOD) from the bank. Never add an item to them; remove one that was already produced. The seller's-loan sequence is the same everywhere it is stated. No direction tells the Bank to pay a developer's project lender.
+13. The opinion uses one result word throughout, agrees with the chain and the encumbrance status, states every defect that qualifies the title, and does not refer to the alerts.
+14. All seven Parts are present. There is no final recommendation.
 15. No uploaded file names are printed.
 16. Each sentence agrees with the next one in the same paragraph, and no alert contradicts itself.
 17. No document is listed twice under different names.
@@ -745,33 +741,27 @@ Output ONLY this JSON, nothing before or after it:
 If nothing needs correcting, return {"edits":[],"verify":[...]}.`
 
 // ================================================================
-// STEP 3E — PARTS VII-IX (documents required before and after disbursement, final recommendation)
+// STEP 3E — PARTS VI-VII (documents required before and after disbursement)
 // ================================================================
-const S3D2 = `Generate HTML for PART VII, PART VIII and PART IX ONLY. Formal English, summarised. These follow Part VI.
-Every item is ONE line: <li><strong>[Document Name]</strong> — [one-line purpose, naming the deed / order / lender / entry number it concerns]</li>. List only what applies to THIS matter; never list a document that was produced as if it were missing.
+const S3D2 = `Generate HTML for PART VI and PART VII ONLY. Formal English. These follow Part V.
+Every item is ONE line: <li><strong>[Document Name]</strong> — [purpose in a few words, naming the deed / order / lender it concerns]</li>.
 
-<hr><div class="ph">PART VII — DOCUMENTS REQUIRED PRE-DISBURSEMENT</div>
-<ol>[Go through this list and include each item that applies and is not already produced: the present owner's acquisition deeds | the builder's title deeds | the root of title | the development agreement | the agreement with the purchaser | the draft sale deed | court and revenue orders with their PRESENT status | N.A. order | sanctioned plan | Commencement Certificate | BU / occupancy permission | RERA certificate, or the basis on which the project is exempt | current 7/12 and 8-A | society NOC | tax receipts | NOC of every lender with a charge | a corrected search report, where the Title Search Report among the documents is contradicted by a produced document.
-BU permission and the RERA certificate (or basis of exemption) ALWAYS belong in this list — never in Part VIII.
-LOANS ARE OF TWO KINDS — never apply the steps of one to the other. (a) Developer's project loan: ask only for that lender's NOC or release for the subject unit, with proof; never direct the Bank to pay this lender. (b) The seller's own loan, where a lender holds the title deeds or has a charge on the unit: obtain that lender's foreclosure / outstanding letter before disbursement; pay the outstanding amount DIRECTLY to that lender and only the balance to the seller; the No Due Certificate and the original deeds are then collected from that lender.]</ol>
+WHAT MAY BE LISTED — THIS IS THE MAIN RULE. These lists are handed to the borrower to act on. List ONLY a document the borrower (or the seller / builder on the borrower's behalf) can actually obtain and submit, plus the ONE document the bank itself supplies: the List of Documents (LOD).
+- NEVER list a bank's or lender's internal paper, an action the Bank performs itself (creating the mortgage, CERSAI registration, noting of lien, insurance, payment steps), a corrected search report, or a direction.
+- NEVER list a document that was already produced, and never one that does not apply to THIS case.
+- Do not turn every gap in the file into an item: old root-of-title deeds, earlier owners' deeds and papers of past court or revenue proceedings are NOT listed.
+- One document, one line. Keep it short: normally 3 to 8 items in Part VI and 1 to 4 in Part VII.
 
-<hr><div class="ph">PART VIII — DOCUMENTS REQUIRED POST-DISBURSEMENT</div>
-<ol>[Include, as applicable: the registered sale deed with its registration receipt and Index-II | creation of the mortgage in favour of the Bank | CERSAI registration of the charge | the original title deeds | the No Due Certificate of the earlier lender | noting of the Bank's lien with the society | mutation in the purchaser's name | property insurance.]</ol>
+<hr><div class="ph">PART VI — DOCUMENTS REQUIRED PRE-DISBURSEMENT</div>
+<ol>[Only from this list, each only if it applies and is not already produced:
+FIRST, in a builder purchase, resale, balance transfer or seller balance transfer: List of Documents (LOD), to be provided by the bank.
+THEN, to be submitted by the borrower: the registered Agreement for Sale / Allotment Letter in the borrower's favour, or the draft Sale Deed | the present owner's own acquisition deed | the Encumbrance Certificate | the current 7/12 and 8-A or Property Card | N.A. order | sanctioned plan / Development Permission | BU / occupancy permission | RERA registration certificate | society NOC and share certificate (resale) | latest property tax receipt | the NOC or release letter for the unit from each lender whose charge is not released.]</ol>
 
-<hr><div class="ph">PART IX — FINAL RECOMMENDATION</div>
-[Use the VERDICT given in context VERBATIM — do not reword it, do not soften it, do not upgrade it.
-If VERDICT is "CLEAR AND MARKETABLE TITLE":
-<div class="vc"><div class="vt" style="color:#15803d;">CLEAR AND MARKETABLE TITLE</div><p>[brief reason]</p></div>
-If VERDICT is "CLEAR TITLE SUBJECT TO CONDITIONS":
-<div class="vs"><div class="vt" style="color:#b45309;">CLEAR TITLE SUBJECT TO CONDITIONS</div><p>Mortgageable subject to: [short list of the conditions]</p></div>
-If VERDICT is "INSUFFICIENT DOCUMENTATION FOR FINAL TITLE CERTIFICATION":
-<div class="vnc"><div class="vt" style="color:#b91c1c;">INSUFFICIENT DOCUMENTATION FOR FINAL TITLE CERTIFICATION</div><p>[what could not be established, and what is required to complete the certification]</p></div>]
-<div class="final-rec"><div class="fr-title">FINAL RECOMMENDATION:</div><div class="fr-value">[the same VERDICT text, verbatim]</div></div>
-<p><strong>Disbursement:</strong> [ONE plain sentence, exactly one of: "The Bank may disburse." | "The Bank may disburse only after the conditions in Part VII are complied with." | "The Bank should not disburse on the documents produced." — it must follow from the VERDICT and the alerts.]</p>
-<p>[3-4 sentences: title-chain conclusion | encumbrance status (the EC result and the overall position separately) | outstanding conditions | SARFAESI enforceability.]</p>
+<hr><div class="ph">PART VII — DOCUMENTS REQUIRED POST-DISBURSEMENT</div>
+<ol>[Only from this list, each only if it applies: the original registered Sale Deed in the borrower's favour with its registration receipt and Index-II (a purchase case) | the original title deeds named in the LOD | the No Due Certificate and registered release deed of an earlier lender whose loan is being closed | the mutation entry in the purchaser's name (a purchase case). If none applies, write the single item <li>No further document is required.</li>]</ol>
 
-START: <hr><div class="ph">PART VII — DOCUMENTS REQUIRED PRE-DISBURSEMENT</div>
-END: after the final recommendation paragraph.`
+START: <hr><div class="ph">PART VI — DOCUMENTS REQUIRED PRE-DISBURSEMENT</div>
+END: after the closing </ol> of Part VII. Write no recommendation, verdict or closing paragraph.`
 
 
 // ================================================================
@@ -954,7 +944,7 @@ const COMPARE_RULES = `=== HOW TO COMPARE THE DOCUMENTS (applies to every part o
 9. REJECTED AND CANCELLED ENTRIES are part of the history. They are stated in the chain as rejected or cancelled, with what they tried to record and what their rejection means for the entries they concern. Where one entry contradicts another, say which and how — including an entry that says heirs or land were omitted from an earlier entry which already shows them, heirs who differ between entries, and any gap in how an owner acquired title.
 10. COMPANIES AND FIRMS. Where land passed through a company or a firm (for example brought in as capital of a partnership), check that it appears among the partners or signatories of the later deeds. If it does not, raise an alert asking for the retirement / reconstitution deed, and for the authority of the person who signed for the firm or company.
 11. ONE SPELLING. Spell each person, society, firm and lender the same way throughout the report. Where the sources spell a name differently, use one spelling and state the variants once, as a point to be verified.
-12. ENCUMBRANCES — TWO SEPARATE ANSWERS. The result of the EC is one thing; the overall encumbrance position is another. A charge that exists outside the EC (deposit of title deeds with a lender, a project loan, a lender named in any document without explanation) means the overall position is NEVER "clear", even when the EC shows no registered encumbrance. A List of Documents or letter from a lender proves a charge; its date is NOT the date of the loan unless a document says so. A loan already recited in an earlier deed existed by the date of that deed. LOANS ARE OF TWO KINDS — never apply the steps of one to the other. (a) THE DEVELOPER'S PROJECT LOAN: the seller of a resale flat does not repay it. Ask only for that lender's NOC or release for the subject unit, with proof. NEVER direct the Bank to pay this lender. (b) THE SELLER'S OWN LOAN on the property — ONE SEQUENCE, used identically in the alerts, the opinion and the lists: obtain that lender's outstanding / foreclosure letter before disbursement; pay that lender directly; pay only the balance to the seller; then collect the No Due Certificate and the original deeds from that lender.
+12. ENCUMBRANCES — TWO SEPARATE ANSWERS. The result of the EC is one thing; the overall encumbrance position is another. A charge that exists outside the EC (deposit of title deeds with a lender, a project loan, a lender named in any document without explanation) means the overall position is NEVER "clear", even when the EC shows no registered encumbrance. A List of Documents or letter from a lender proves a charge; its date is NOT the date of the loan unless a document says so. A loan already recited in an earlier deed existed by the date of that deed. LOANS ARE OF TWO KINDS — never apply the steps of one to the other. (a) THE DEVELOPER'S PROJECT LOAN: the seller of a resale flat does not repay it. Ask only for that lender's NOC or release for the subject unit, with proof. NEVER direct the Bank to pay this lender. (b) THE SELLER'S OWN LOAN on the property — ONE SEQUENCE, used identically in the alerts and the opinion: obtain that lender's outstanding / foreclosure letter before disbursement; pay that lender directly; pay only the balance to the seller; then collect the No Due Certificate and the original deeds from that lender.
 13. THE OPINION, THE ALERTS, THE CHAIN AND THE ENCUMBRANCE STATUS MUST AGREE on names, the unit number, dates, deed numbers, areas, the status of each document, the charges and the status of each case. Where the sources themselves conflict, that conflict is an alert.
 14. SALE OF PART OF THE LAND. Where a part of the land was sold or separated, check the remaining area against EVERY document, including documents dated BEFORE that sale: a document that already gives the reduced area before the sale took place is flagged, asking whether its figure is before or after that sale.
 15. ONLY THIS CASE. Use only the documents of this case. Never carry over a fact, name or number from any other matter.
@@ -970,7 +960,7 @@ const COMPARE_RULES = `=== HOW TO COMPARE THE DOCUMENTS (applies to every part o
 (i) Never explain away a contradiction with an assumption. State both readings and write "to be confirmed".
 (j) Refer to every document by its TYPE, NUMBER and DATE. Never print the name of an uploaded file (such as "lod.pdf") anywhere in the report.
 (k) FINISHED STATEMENTS ONLY. Do all checking before you write. The report carries no reasoning, no self-questions ("Is it ...? No"), no drafting notes, no unfinished sentences and no "...".
-(l) Every document mentioned anywhere in the report is in exactly ONE of the two lists of Part III — produced, or referred to but not produced — and has that status wherever it is mentioned. One document called by two names (for example a Rectification Deed and a Correction Deed of the same number and date) is ONE document: list it once.
+(l) Part III lists ONLY the documents produced. A document that is only referred to is never listed there, and is never described anywhere as if it was read. One document called by two names (for example a Rectification Deed and a Correction Deed of the same number and date) is ONE document: list it once.
 (o) QUOTATIONS: when quoting a document, copy a complete phrase. Never use an ellipsis.
 (m) LITIGATION PARTIES: for each case state who filed it and who the opposite party is. Where the person who filed it bears the same name as a former owner, heir, seller or partner in the chain, say so in the alert and ask that the identity be confirmed. When comparing dates, include the dates on which the case was FILED and DECIDED; where the filing date is not known, do not say the case was pending on the date of a deed. Compare the parties to each case with the buyers and sellers in every deed and mutation entry — including rejected entries and other units in the project — and state any match.
 (n) THE EC RESULT is written "NIL" (or lists the entries) — never "CLEAR". "CLEAR" / "NOT CLEAR" belong only to the Overall Encumbrance Status, which is printed once, by the system.
@@ -1492,7 +1482,7 @@ export async function POST(req: NextRequest) {
             revenueProvidedFlag = 'REVENUE_RECORD_PROVIDED: NOT_FOUND — a complete scan of all uploaded documents was performed automatically but no recognizable Revenue Record (7/12 / Property Card / Mutation Register / FERFAR) was identified. Do NOT claim Revenue Record was examined. State plainly: Revenue Record (7/12 / Mutation extract) was not found in the documents produced for examination; independent verification of the Revenue Record is recommended before disbursement.'
         }
         // SPEED: 5k chars of analysis is enough for the report writers (they also have FORM +
-        // GT + facts). Trimming from 8k trims input tokens across the parallel Part III-IX
+        // GT + facts). Trimming from 8k trims input tokens across the parallel Part III-VII
         // writers without losing anything they need.
         // SUBJECT-PROPERTY IDENTITY — the filter EVERY section is written through. A scheme has many
         // units and the revenue records / EC carry entries for all of them; only the land under the
@@ -1585,9 +1575,9 @@ export async function POST(req: NextRequest) {
             // is what dropped documents from Part III and detail from Parts IV-VI.
             safeStep3('Part III — documents', ask({ model: M.write, effort: 'low', max_tokens: 5000, shared: CASE_FILE, system: USE_CASE_FILE + S3A, messages: [{ role: 'user', content: ctx }] })),
             safeStep3('Part IV — chain', ask({ model: M.write, max_tokens: 8000, shared: CASE_FILE, system: USE_CASE_FILE + S3B, messages: [{ role: 'user', content: ctxS3B }] })),
-            safeStep3('Part V — alerts', ask({ model: M.write, effort: 'low', max_tokens: 8000, shared: CASE_FILE, system: USE_CASE_FILE + S3C2, messages: [{ role: 'user', content: ctx + '\n\n=== EC DATA (source for encumbrance-related alerts) ===\n' + ecTbl + '\n' + lcSection }] })),
-            safeStep3('Part VI — legal opinion', ask({ model: M.write, effort: 'low', max_tokens: 4500, shared: CASE_FILE, system: USE_CASE_FILE + S3D1, messages: [{ role: 'user', content: ctx + '\n\nVERDICT: ' + verdictLabel }] })),
-            safeStep3('Parts VII-IX', ask({ model: M.write, effort: 'low', max_tokens: 5000, shared: CASE_FILE, system: USE_CASE_FILE + S3D2, messages: [{ role: 'user', content: ctx + '\n\nVERDICT: ' + verdictLabel }] }))
+            safeStep3('Alerts', ask({ model: M.write, effort: 'low', max_tokens: 8000, shared: CASE_FILE, system: USE_CASE_FILE + S3C2, messages: [{ role: 'user', content: ctx + '\n\n=== EC DATA (source for encumbrance-related alerts) ===\n' + ecTbl + '\n' + lcSection }] })),
+            safeStep3('Part V — legal opinion', ask({ model: M.write, effort: 'low', max_tokens: 4500, shared: CASE_FILE, system: USE_CASE_FILE + S3D1, messages: [{ role: 'user', content: ctx + '\n\nVERDICT: ' + verdictLabel }] })),
+            safeStep3('Parts VI-VII', ask({ model: M.write, effort: 'low', max_tokens: 5000, shared: CASE_FILE, system: USE_CASE_FILE + S3D2, messages: [{ role: 'user', content: ctx + '\n\nVERDICT: ' + verdictLabel }] }))
         ])
 
         console.log('TIMING phase C (5 report writers, parallel): ' + secs(TS3) + ' | TOTAL pipeline: ' + secs(T0))
@@ -1608,11 +1598,12 @@ export async function POST(req: NextRequest) {
         const chainChecked = flagUnknownNondh(normTerms(safeHtml(stripFences(T(r3b, 'r3b')))), validNondh)
         if (chainChecked.flagged.length) console.log('PART IV: Mutation Entry No(s). not read from the Revenue Record, flagged for verification: ' + chainChecked.flagged.join(', '))
         const part3 = chainChecked.html
-        // p3 is Part V (Alerts): printed in the report, and saved as summary.alerts for the report page. The EC heading and table are emitted deterministically
+        // p3 is the alerts: never printed, saved as summary.alerts for the report page. The EC heading and table are emitted deterministically
         // as ecBlock, and the Regulatory-Compliance and Summary-of-Title-Chain sub-sections were
         // dropped from the report — so anything resembling them that a writer emits anyway is
         // stripped below rather than printed.
         const p3 = normTerms(safeHtml(stripFences(T(r3c2, 'r3c2'))))
+            .replace(/<hr\s*\/?>|<div class="ph">[\s\S]*?<\/div>/gi, '')
             .replace(/<table class="ec-tbl">[\s\S]*?<\/table>/gi, '')
             .replace(/<div class="sph">\s*Details of Encumbrance Certificate[^<]*<\/div>/gi, '')
             .replace(/<div class="sph">\s*(?:Regulatory and Statutory Compliance|Summary of Title Chain)\s*<\/div>/gi, '')
@@ -1705,21 +1696,24 @@ export async function POST(req: NextRequest) {
             '<p><strong>Bounded as Under:</strong></p>' +
             '<table class="mt">' + boundsRows + '</table>' + areaBlock
 
-        // FINAL REPORT FORMAT — nine Parts, in order:
+        // FINAL REPORT FORMAT — seven Parts, in order:
         //   PART I    — Borrower, Mortgagor and Current Ownership     (part1, deterministic)
         //   PART II   — Property Description along with Boundaries    (part2, deterministic; area table from META)
-        //   PART III  — Documents produced, and referred to but not produced (p1 = S3A)
+        //   PART III  — Documents produced, and nothing else         (p1 = S3A)
         //   PART IV   — Chronological Title Chain and History         (part3 = S3B chain, then ecBlock = the EC
         //               heading + row-by-row table + mortgage lifecycle table + EC / overall status, built in code)
-        //   PART V    — Alerts                                        (p3 = S3C2; also saved as summary.alerts)
-        //   PART VI   — Legal Opinion                                 (p4 = S3D1)
-        //   PART VII  — Documents Required Pre-Disbursement           (p4 continues = S3D2)
-        //   PART VIII — Documents Required Post-Disbursement          (p4 continues = S3D2)
-        //   PART IX   — Final Recommendation                          (p4 continues = S3D2)
+        //   PART V    — Legal Opinion                                 (p4 = S3D1)
+        //   PART VI   — Documents Required Pre-Disbursement           (p4 continues = S3D2)
+        //   PART VII  — Documents Required Post-Disbursement          (p4 continues = S3D2)
+        // There is no Final Recommendation. Its replacement, one fixed paragraph for private and one for
+        // public banks, is added after Part VII once the firm supplies the wording.
+        // The alerts (p3) travel behind ALERTS_HEAD through the final review only, so they are corrected
+        // with the report, and are then split off: they are shown on the report page, never printed.
         // A purchase is a RESALE when an individual owner sells and a BUILDER PURCHASE when the builder sells,
         // whatever case type was chosen on the form.
         const purchaseType = /^(builder_purchase|resale)$/.test(caseType) ? (meta.sellerType === 'INDIVIDUAL' ? 'resale' : meta.sellerType === 'BUILDER' ? 'builder_purchase' : caseType) : caseType
-        let reportBody = part1 + part2 + p1 + part3 + ecBlock + p3 + p4
+        const ALERTS_HEAD = '<div class="ph">ALERTS</div>'
+        let draft = part1 + part2 + p1 + part3 + ecBlock + p4 + ALERTS_HEAD + p3
         // ── STEP 4: the final review ──
         // Bounded in time: the whole request has 300 seconds, and a report is never lost to its own
         // review. If there is no room left, or the review fails, the draft goes out unreviewed — and says so.
@@ -1729,7 +1723,7 @@ export async function POST(req: NextRequest) {
         else try {
             const TS4 = Date.now()
             const rv = await Promise.race([
-                ask({ model: M.write, effort: 'low', max_tokens: 6000, shared: CASE_FILE, system: USE_CASE_FILE + REVIEW, messages: [{ role: 'user', content: 'DRAFT REPORT:\n' + reportBody }] }),
+                ask({ model: M.write, effort: 'low', max_tokens: 6000, shared: CASE_FILE, system: USE_CASE_FILE + REVIEW, messages: [{ role: 'user', content: 'DRAFT REPORT:\n' + draft }] }),
                 new Promise<null>(r => setTimeout(() => r(null), roomMs)),
             ])
             if (!rv) review.note = 'The automatic final review did not finish in time and was not applied.'
@@ -1737,17 +1731,24 @@ export async function POST(req: NextRequest) {
                 const parsed = parseJSON(T(rv, 'final review'))
                 if (!parsed) review.note = 'The automatic final review returned an unreadable reply and was not applied.'
                 else {
-                    const done = applyReview(reportBody, parsed.edits)
-                    reportBody = normTerms(done.html); review.changes = done.changes
+                    const done = applyReview(draft, parsed.edits)
+                    draft = normTerms(done.html); review.changes = done.changes
                     review.verify = (Array.isArray(parsed.verify) ? parsed.verify : []).slice(0, 40).map((x: any) => str(x, 500)).filter(Boolean)
                 }
             }
             console.log('TIMING phase D (final review): ' + secs(TS4) + ' | corrections applied=' + review.changes.filter(c => c.applied).length + ' not found=' + review.changes.filter(c => !c.applied).length + ' to verify=' + review.verify.length)
         } catch (e: any) { review.note = 'The automatic final review failed (' + str(e?.message || e, 150) + ') and was not applied.'; console.log('REVIEW err:', e?.message || e) }
 
+        // applyReview refuses any edit that changes a heading, so ALERTS_HEAD is always still there.
+        const [printed, alertsHtml] = draft.split(ALERTS_HEAD)
+        let reportBody = printed
+        const alerts = parseAlerts(alertsHtml)
+
         // A report with a missing section, two overall statuses or drafting leftovers is marked as a draft
         // on its first page, so it cannot go to a bank as a finished report.
         const { blockers, warnings } = reportBlockers(reportBody)
+        // The writer always returns at least one alert, so none means the step failed — never show that as "no alerts".
+        if (!alerts.length) warnings.push('The alerts could not be generated. Generate the report again before relying on it.')
         if (warnings.length) console.log('WARNINGS: ' + warnings.join(' | '))
         if (blockers.length) {
             console.log('BLOCKED: ' + blockers.join(' | '))
@@ -1775,7 +1776,7 @@ export async function POST(req: NextRequest) {
             conditions: parsedChecks.conditions.slice(0, 30).map(x => str(x, 400)),
             encumbrance: { status: ecRead ? lc.status : 'NOT DETERMINED', active: lc.active.length, released: lc.released.length, overall: enc.overall, outside: enc.unreleased.length },
             ecRows: ecRows.length, mutationEntries: validNondh.size,
-            alerts: parseAlerts(reportBody.match(/<div class="ph">PART V — ALERTS[\s\S]*?(?=<hr>\s*<div class="ph">PART VI)/)?.[0] || p3),
+            alerts,
             review, blockers, warnings,
         }
 

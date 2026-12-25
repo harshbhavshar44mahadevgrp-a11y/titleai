@@ -297,16 +297,15 @@ export function parseChecks(text: any): { checks: TitleCheck[]; conditions: stri
 }
 
 // ── report sections that are filtered or re-used after the model writes them ─────────────
-// Part III lists the documents produced. An entry that only says a document is missing is not a
-// document: it is removed, and the remaining entries are numbered again from 1.
+// Part III lists the documents produced and nothing else. A list of unproduced documents, and any
+// entry that only says a document is missing, is removed; the rest are numbered again from 1.
 export function dropPlaceholderDocs(html: string): string {
-    // each list (the produced documents, then "Referred to but not produced") is numbered from 1
-    return String(html || '').split(/(?=<div class="sph">)/i).map(part => {
-        let n = 0
-        return part
-            .replace(/<div class="di">[\s\S]*?<\/div>/gi, m => /not\s+(?:available|provided|produced|submitted|furnished|found)/i.test(m.replace(/<[^>]+>/g, ' ')) ? '' : m)
-            .replace(/(<span class="dn">)\s*\d+\s*\.?\s*(<\/span>)/gi, (_m, a, b) => a + (++n) + '.' + b)
-    }).join('')
+    let n = 0
+    return String(html || '')
+        .replace(/<div class="sph">[^<]*not\s+(?:produced|available|provided)[\s\S]*$/i, '')
+        .replace(/<div class="dr">[\s\S]*?<\/div>/gi, '')
+        .replace(/<div class="di">[\s\S]*?<\/div>/gi, m => /not\s+(?:available|provided|produced|submitted|furnished|found)/i.test(m.replace(/<[^>]+>/g, ' ')) ? '' : m)
+        .replace(/(<span class="dn">)\s*\d+\s*\.?\s*(<\/span>)/gi, (_m, a, b) => a + (++n) + '.' + b)
 }
 
 // The alerts are shown on the report page of the app, not printed in the report. This turns the
@@ -388,7 +387,7 @@ export function applyReview(html: string, edits: any): { html: string; changes: 
 // warning — it may be part of a quotation. Each finding names the Part and quotes the sentence.
 export function reportBlockers(body: any): { blockers: string[]; warnings: string[] } {
     const html = String(body || ''), blockers: string[] = [], warnings: string[] = []
-    const missing = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX'].filter(n => !new RegExp('<div class="ph">\\s*PART ' + n + ' —').test(html))
+    const missing = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'].filter(n => !new RegExp('<div class="ph">\\s*PART ' + n + ' —').test(html))
     if (missing.length) blockers.push('Missing section(s): Part ' + missing.join(', Part '))
     // the text of each Part, so a finding can say where it is
     const parts = html.split(/(?=<hr>\s*<div class="ph">)/).map(p => ({

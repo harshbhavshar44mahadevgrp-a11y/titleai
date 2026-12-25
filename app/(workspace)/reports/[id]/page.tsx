@@ -242,7 +242,7 @@ export default function ReportDetailPage() {
                                     ))}
                                 </ul>
                             )}
-                        {/* the alerts, as in Part V of the report */}
+                        {/* the alerts: shown only here, never printed in the report */}
                         {s.alerts && s.alerts.length > 0 && (
                             <>
                                 <h3 className="section-title mt-6 border-t border-line pt-5">Alerts</h3>
