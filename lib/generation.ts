@@ -1,6 +1,6 @@
 // Generating one report, start to finish, with no React in it — so it can run from the queue
 // (lib/generations.ts) while the user moves around the app or starts another report.
-import { mergeEntries } from './titleLogic'
+import { mergeEntries, cleanText } from './titleLogic'
 import { supabase } from './supabase'
 import { type DocFacts, READER_VERSION, sha256Hex, storeFile, fetchStored } from './documents'
 import { kindOf } from './docKinds'
@@ -107,16 +107,6 @@ async function pageText(page: any): Promise<string> {
         out = out.replace(/[ \t]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{2,}/g, '\n').trim()
         return out.replace(/\s/g, '').length >= TEXT_MIN ? out.slice(0, TEXT_MAX) : ''
     } catch { return '' }
-}
-
-// Is a page's text layer clean enough to be relied on by itself? Government PDFs often store Gujarati
-// in a private font, which comes out as characters from unrelated scripts. Clean = almost everything
-// is plain Latin, digits, punctuation, Gujarati or Devanagari.
-function cleanText(t: string): boolean {
-    const body = t.replace(/\s/g, '')
-    if (!body) return false
-    const ok = body.match(/[\u0020-\u007E\u0A80-\u0AFF\u0900-\u097F\u2010-\u2027\u20B9\u00A0-\u00BF\u00D7]/g)?.length || 0
-    return ok / body.length >= 0.985
 }
 
 async function renderPDF(file: File, docType: string, runNotes: string[]): Promise<PageImg[]> {

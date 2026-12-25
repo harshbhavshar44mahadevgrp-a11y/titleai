@@ -335,10 +335,46 @@ const digitRuns = (t: any, min: number): string[] => {
     while (s !== prev) { prev = s; s = s.replace(/(\d)પ/g, '$15').replace(/પ(?=\d)/g, '5') }   // "પ" inside a number is the digit 5
     return s.replace(/(\d)[,\u00A0](?=\d)/g, '$1').match(new RegExp('\\d{' + min + ',}', 'g')) || []
 }
+// Also accepted, because they are right although not printed that way: a year whose date is printed
+// with two digits (09/02/08 -> 2008), an area in H-AA-SS given in sq. m., and a long number (10
+// digits or more) that the page breaks into several pieces.
 export function unverifiedNumbers(reply: any, layerText: any): string[] {
-    const runs = digitRuns(layerText, 1), known = new Set(runs)
+    const text = toArabic(layerText), runs = digitRuns(layerText, 1), known = new Set(runs), all = runs.join('')
     for (let i = 0; i + 1 < runs.length; i++) known.add(runs[i] + runs[i + 1])
-    return [...new Set(digitRuns(reply, 4))].filter(n => !known.has(n) && !known.has(n.replace(/^0+/, '')))
+    for (const m of text.matchAll(/(?<!\d)\d{1,2}\s*[./-]\s*\d{1,2}\s*[./-]\s*(\d{2})(?!\d)/g)) { known.add('19' + m[1]); known.add('20' + m[1]) }
+    for (const m of text.matchAll(/(?<!\d)((?:19|20)\d{2})\s*[/-]\s*(\d{2})(?!\d)/g)) known.add(m[1].slice(0, 2) + m[2])   // 2012-13
+    for (const m of text.matchAll(/(?<!\d)(\d{1,3})-(\d{2})-(\d{2})(?!\d)/g)) known.add(String(+m[1] * 10000 + +m[2] * 100 + +m[3]))
+    return [...new Set(digitRuns(reply, 4))].filter(n => !known.has(n) && !known.has(n.replace(/^0+/, '')) && !(n.length >= 10 && all.includes(n)))
+}
+
+// The stronger model looked up each unverified number on the page: `printed` is what stands there,
+// "derived" means the number is a correct expansion of what is printed, '' means it was not found.
+// Returns the reading with the wrong numbers put right, or null when any number is still in doubt
+// (the pages are then read again in full).
+export function applyNumberChecks(reply: string, bad: string[], checks: any): string | null {
+    let out = String(reply)
+    for (const n of bad) {
+        const c = (Array.isArray(checks) ? checks : []).find((x: any) => String(x?.n ?? '').trim() === n)
+        const p = toArabic(c?.printed ?? '').trim()
+        if (/^derived$/i.test(p)) continue
+        if (!/^\d[\d, ]*$/.test(p)) return null
+        const v = p.replace(/\D/g, '')
+        if (v === n) continue
+        const at = new RegExp('(?<!\\d)' + n + '(?!\\d)', 'g')
+        if (Math.abs(v.length - n.length) > 1 || !at.test(out)) return null
+        out = out.replace(at, v)
+    }
+    return out
+}
+
+// Is a page's text layer clean enough to be relied on by itself? Government PDFs often store Gujarati
+// in a private font, which comes out as characters from unrelated scripts. Clean = almost everything
+// is plain Latin, digits, punctuation, Gujarati or Devanagari.
+export function cleanText(t: string): boolean {
+    const body = t.replace(/\s/g, '')
+    if (!body) return false
+    const ok = body.match(/[\u0020-\u007E\u0A80-\u0AFF\u0900-\u097F\u2010-\u2027\u20B9\u00A0-\u00BF\u00D7]/g)?.length || 0
+    return ok / body.length >= 0.985
 }
 
 // ── the EC result and the overall encumbrance position are two different answers ─────────
