@@ -80,7 +80,7 @@ function CaseModal({ c, onClose }: { c: CaseType | null; onClose: () => void }) 
                             </ul>
                         </div>
                         <div className="mt-8 flex flex-col sm:flex-row items-center justify-between gap-4 pt-6 border-t border-luxury-beige">
-                            <div className="font-mono text-[11px] text-luxury-gold-deep">PART I–IX · SAME ORDER EVERY TIME</div>
+                            <div className="font-mono text-[11px] text-luxury-gold-deep">IN THE BANK’S OWN FORMAT</div>
                             <Link href="/login?signup=1" className="group px-6 py-3 bg-luxury-espresso hover:bg-luxury-espresso-dark text-luxury-bg text-sm font-semibold rounded-md inline-flex items-center gap-2 transition-colors">
                                 Start with one free report <ArrowUpRight className="w-4 h-4" />
                             </Link>

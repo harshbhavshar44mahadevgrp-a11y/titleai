@@ -76,7 +76,7 @@ export function Statement() {
 /* ── Numbers ─────────────────────────────────────────────────────────────────────────────── */
 
 const STATS = [
-    { to: 7, prefix: '', suffix: '', label: 'Parts in every report', description: 'Always in the same order, from ownership to the documents required' },
+    { to: 2, prefix: '', suffix: '', label: 'Bank formats', description: 'Axis Bank and Jio Credit, each with its own sections and questions' },
     { to: 5, prefix: '3–', suffix: ' min', label: 'From upload to draft', description: 'The title chain, the encumbrance position and a verdict' },
     { to: 5, prefix: '', suffix: '', label: 'Case types', description: 'Builder purchase, resale, balance transfers and loan against property' },
 ]
@@ -138,7 +138,7 @@ const STEPS = [
     {
         step: '03', title: 'Review, then sign', subtitle: 'A draft in three to five minutes',
         description: 'In three to five minutes you have the draft: the title chain, the encumbrance position, the documents still required, and a verdict. Check it against the papers, then sign it as your own.',
-        details: ['Title chain and encumbrance position', 'Documents required before and after disbursement', 'Open in the browser, print, or save as PDF'],
+        details: ['Title chain and encumbrance position', 'Documents required before and after disbursement', 'Download as PDF, or as Word to edit'],
     },
 ]
 
@@ -151,7 +151,7 @@ export function HowItWorks() {
                     <div className="lg:sticky lg:top-28">
                         <SectionHeading eyebrow="How it works • 3 steps"
                             title={<>From a bundle of papers to a <em className="font-medium text-luxury-gold">report you can check</em></>}
-                            description="Choose what each paper is, add it, and TitleMatrix reads every page into the nine-part legal scrutiny report." />
+                            description="Choose what each paper is, add it, and TitleMatrix reads every page into a title report in the bank’s own format." />
                         <ol className="hidden lg:block mt-12 border-l border-luxury-beige">
                             {STEPS.map((item, idx) => {
                                 const active = activeStep === idx
@@ -201,14 +201,15 @@ export function HowItWorks() {
 
 // Page numbers are indicative.
 const PARTS: [string, string, string][] = [
-    ['I', 'Borrower, mortgagor and current ownership', '1'],
-    ['II', 'Property description along with boundaries', '1'],
-    ['III', 'Documents verified and scrutinised', '2'],
-    ['IV', 'Chronological title chain', '3'],
-    ['', 'Encumbrance Certificate, row by row', '5'],
-    ['V', 'Legal opinion', '6'],
-    ['VI', 'Documents required before disbursement', '7'],
-    ['VII', 'Documents required after disbursement', '7'],
+    ['1', 'Borrower, mortgagor and present owner', '1'],
+    ['2', 'Documents verified and scrutinised', '1'],
+    ['3', 'Property description and boundaries', '1'],
+    ['4', 'Flow of title', '2'],
+    ['5–9', 'Tenure, lease, possession and restrictions', '3'],
+    ['10', 'Searches, encumbrances and litigation', '4'],
+    ['11–24', 'The bank’s questions, answered', '5'],
+    ['25', 'Final certificate and opinion', '8'],
+    ['', 'Documents required, stage by stage', '9'],
 ]
 
 export function ReportContents() {
@@ -216,10 +217,10 @@ export function ReportContents() {
         <section id="report" className="py-24 md:py-32 px-6 md:px-12 bg-luxury-bg">
             <div className="max-w-7xl mx-auto grid lg:grid-cols-12 gap-12 lg:gap-16 items-start">
                 <div className="lg:col-span-5 lg:sticky lg:top-28">
-                    <SectionHeading eyebrow="The report • 7 parts"
-                        title={<>Seven parts, <em className="font-medium text-luxury-gold">always in the same order</em></>}
-                        description="The title chain is built from the revenue record and the registered deeds, oldest entry first. The EC is set out row by row with the status of every charge. The documents still needed are listed, before and after disbursement." />
-                    <p className="mt-5 text-[15px] md:text-base text-luxury-muted leading-relaxed max-w-2xl">Open the report in the browser, print it, or save it as a PDF.</p>
+                    <SectionHeading eyebrow="The report • The bank’s format"
+                        title={<>The bank’s own format, <em className="font-medium text-luxury-gold">always in the same order</em></>}
+                        description="The title chain is built from the revenue record and the registered deeds, oldest entry first. Every charge in the EC is matched with its release. The bank’s questions are answered from the documents, and the documents still needed are listed stage by stage." />
+                    <p className="mt-5 text-[15px] md:text-base text-luxury-muted leading-relaxed max-w-2xl">Open the report in the browser, print it, save it as a PDF, or download it in Word and edit it.</p>
                 </div>
 
                 <motion.div initial={{ opacity: 0, y: 30 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '-10% 0px' }}
@@ -227,15 +228,15 @@ export function ReportContents() {
                     className="lg:col-span-7 relative rounded-sm border border-luxury-espresso/15 bg-[#FFFDF8] bg-[repeating-linear-gradient(transparent_0_27px,rgba(140,115,82,0.07)_27px_28px)] px-7 md:px-12 py-9 shadow-[0_30px_60px_-30px_rgba(38,30,20,0.45)]">
                     <div className="flex items-end justify-between border-b-2 border-double border-luxury-espresso/40 pb-3">
                         <div>
-                            <div className="font-mono text-[10px] tracking-[0.3em] text-luxury-gold-deep">LEGAL SCRUTINY REPORT</div>
+                            <div className="font-mono text-[10px] tracking-[0.3em] text-luxury-gold-deep">TITLE SEARCH REPORT · AXIS BANK FORMAT</div>
                             <div className="mt-1 font-serif text-3xl font-semibold text-luxury-text leading-tight">Contents</div>
                         </div>
                         <div className="font-mono text-[10px] tracking-[0.2em] text-luxury-muted">PAGE</div>
                     </div>
                     <ol className="mt-4">
                         {PARTS.map(([n, label, page]) => (
-                            <li key={label} className={`flex items-baseline gap-3 py-2.5 ${n ? '' : 'pl-12'}`}>
-                                {n && <span className="w-9 flex-none font-mono text-[11px] font-bold text-luxury-gold-deep">{n}</span>}
+                            <li key={label} className={`flex items-baseline gap-3 py-2.5 ${n ? '' : 'pl-[60px]'}`}>
+                                {n && <span className="w-12 flex-none font-mono text-[11px] font-bold text-luxury-gold-deep">{n}</span>}
                                 <span className={`font-serif leading-6 ${n ? 'text-[19px] font-semibold text-luxury-text' : 'text-[17px] italic text-luxury-muted'}`}>{label}</span>
                                 <span className="mb-1 min-w-6 flex-1 self-end border-b border-dotted border-luxury-espresso/30" aria-hidden="true" />
                                 <span className="flex-none font-mono text-[12px] text-luxury-muted">{page}</span>

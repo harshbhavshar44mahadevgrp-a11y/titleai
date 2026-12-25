@@ -34,6 +34,8 @@ console.log('rendered image bytes:', png.length)
 const body = {
   images: [{ mediaType: 'image/png', data: b64, docType: 'revenue' }],
   caseType: 'lap',
+  bankType: 'private',
+  format: 'axis',
   bankName: 'Test Bank',
   applicantName: 'Test Applicant',
   propertyAddress: 'Survey 245/2, Koba, Gandhinagar',
@@ -49,7 +51,7 @@ console.log('HTTP', res.status, ' took', ((Date.now()-t0)/1000).toFixed(1)+'s')
 if (!j.success) { console.log('API error:', j.error); process.exit(1) }
 
 const html = j.report || ''
-const partIV = html.slice(html.search(/PART IV\s*[—-]/i), html.search(/PART V\s*[—-]\s*LEGAL OPINION/i))
+const partIV = html.slice(html.search(/TRACING\/Flow of Title/), html.search(/<div class="ph">5\. /))
 const fails = []
 const check = (title, rows) => {
   console.log('\n=== ' + title + ' ===')
@@ -71,21 +73,12 @@ check('REVENUE RECORD CAPTURE', {
 // never reconstructed from the FERFAR register.
 check('EC COMES ONLY FROM AN EC', {
   'API returned zero EC rows': Array.isArray(j.ecRows) && j.ecRows.length === 0,
-  'No EC table in the report': !/<table class="ec-tbl">/.test(html),
-  'Report says the EC was not provided': /Encumbrance Certificate — NOT PROVIDED FOR VERIFICATION/.test(html),
+  'Report says the EC was not provided': /Encumbrance Certificate NOT PROVIDED FOR VERIFICATION/.test(html),
   'No unconditional CLEAR without an EC': j.verdict !== 'CLEAR',
 })
 
-// MASTER SPEC §12 — the seven fixed Parts, in order.
-const PARTS = [
-  ['PART I', /PART I\s*[—-]\s*BORROWER, MORTGAGOR AND CURRENT OWNERSHIP/i],
-  ['PART II', /PART II\s*[—-]\s*PROPERTY DESCRIPTION ALONG WITH BOUNDARIES/i],
-  ['PART III', /PART III\s*[—-]\s*DESCRIPTION OF DOCUMENTS VERIFIED/i],
-  ['PART IV', /PART IV\s*[—-]\s*CHRONOLOGICAL TITLE CHAIN/i],
-  ['PART V', /PART V\s*[—-]\s*LEGAL OPINION/i],
-  ['PART VI', /PART VI\s*[—-]\s*DOCUMENTS REQUIRED PRE-DISBURSEMENT/i],
-  ['PART VII', /PART VII\s*[—-]\s*DOCUMENTS REQUIRED POST-DISBURSEMENT/i],
-]
+// The bank's 25 sections, in order.
+const PARTS = Array.from({ length: 25 }, (_, i) => ['Section ' + (i + 1), new RegExp('<div class="ph">' + (i + 1) + '\\. ')])
 let prev = -1, ordered = true
 const structure = {}
 for (const [name, re] of PARTS) {
@@ -94,11 +87,10 @@ for (const [name, re] of PARTS) {
   if (at >= 0) prev = at
   structure[name + ' present'] = at >= 0
 }
-check('REPORT STRUCTURE (master spec §12)', {
+check('REPORT STRUCTURE', {
   ...structure,
-  'Parts appear in order': ordered,
-  'Sub-sections A/B/C in Part I': /A\. Borrower Details/i.test(html) && /B\. Mortgagor Details/i.test(html) && /C\. Current Ownership/i.test(html),
-  'Part IV has the EC sub-section': /Details of Encumbrance Certificate/i.test(html),
+  'Sections appear in order': ordered,
+  'On the letterhead, not TITLEMATRIXAI': /letterheads\/private-head/.test(html) && !/titlematrix/i.test(html),
   // Removed from the report on request (commit 66a3f6b) — they must stay out.
   'Removed sub-sections stay out': !/Regulatory and Statutory Compliance|Summary of Title Chain|Lending Risk Tier/i.test(html),
   'No alerts, final recommendation or unproduced documents printed': !/class="ib"|>ALERTS<|FINAL RECOMMENDATION|Referred to but not produced/i.test(html),

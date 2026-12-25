@@ -4,6 +4,7 @@ import { mergeEntries } from './titleLogic'
 import { supabase } from './supabase'
 import { type DocFacts, READER_VERSION, sha256Hex, storeFile, fetchStored } from './documents'
 import { kindOf } from './docKinds'
+import { type BankType, type FormatId } from './reportFormat'
 
 // One document of a report. pages / sizeBytes / sha256 / path are known once the file has been read
 // and stored. facts = what was read from it; cachedReader = the reader that produced those facts.
@@ -16,6 +17,7 @@ export interface DocFile {
 interface PageImg { base64: string; mediaType: string; name: string; file: string; page: number; docType: string; text?: string }
 
 export interface ReportForm {
+    bankType: BankType; format: FormatId; branch: string; appId: string; refNo: string; barCode: string
     bankName: string; applicantName: string; coApplicant: string; currentOwner: string; propertyAddress: string
     boundaryEast: string; boundaryWest: string; boundaryNorth: string; boundarySouth: string
 }
@@ -28,11 +30,6 @@ export class ReportError extends Error {
     constructor(message: string, o: { work?: DocFile[]; needsPlan?: boolean; needsLogin?: boolean } = {}) {
         super(message); this.work = o.work || []; this.needsPlan = !!o.needsPlan; this.needsLogin = !!o.needsLogin
     }
-}
-
-const LOAN_TYPE: Record<string, string> = {
-    builder_purchase: 'Builder Purchase', resale: 'Resale Property', bt: 'Balance Transfer',
-    seller_bt: 'Seller Balance Transfer', lap: 'LAP (Loan Against Property)',
 }
 
 // ================================================================
@@ -385,8 +382,7 @@ export async function runReport(input: ReportInput, on: { step: (n: number) => v
                 // saved with the report: each document, the type chosen for it, where its file is, what was read
                 documents: work.map(f => ({ name: f.name, kind: f.kind, reader: f.docType, pages: f.pages || 0, size: f.sizeBytes || 0, sha256: f.sha256 || null, path: f.path || null, facts: f.facts || null })),
                 scanUsage, reusedDocuments: reused,
-                caseType: input.caseType, appId: 'AUTO-' + Date.now().toString().slice(-6),
-                loanType: LOAN_TYPE[input.caseType] || 'LAP', ...input.form,
+                caseType: input.caseType, ...input.form,
             })
         })
 

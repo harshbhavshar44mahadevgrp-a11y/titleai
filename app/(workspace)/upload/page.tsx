@@ -9,6 +9,7 @@ import { fmtBytes } from '@/lib/documents'
 import { type DocFile, reusable } from '@/lib/generation'
 import { generations, useGenerations, runningCount, MAX_RUNNING } from '@/lib/generations'
 import { DOC_KINDS, kindOf } from '@/lib/docKinds'
+import { type BankType, type FormatId, FORMATS, LETTERHEADS, isBankType, isFormatId } from '@/lib/reportFormat'
 
 const CASE_TYPES: { id: string; label: string; desc: string; category: string; checks: string[]; icon: LucideIcon }[] = [
     { id: 'builder_purchase', label: 'Builder purchase', desc: 'A new flat or plot bought from a developer', category: 'New project', icon: Building2,
@@ -54,7 +55,13 @@ export default function UploadPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     useEffect(() => { loadAccount() }, [])
 
+    const [bankType, setBankType] = useState<BankType | ''>('')   // decides the letterhead
+    const [format, setFormat] = useState<FormatId | ''>('')       // decides the sections of the report
     const [bankName, setBankName] = useState('')
+    const [branch, setBranch] = useState('')
+    const [appId, setAppId] = useState('')
+    const [refNo, setRefNo] = useState('')
+    const [barCode, setBarCode] = useState('')
     const [applicantName, setApplicantName] = useState('')
     const [coApplicant, setCoApplicant] = useState('')
     const [currentOwner, setCurrentOwner] = useState('')
@@ -75,6 +82,7 @@ export default function UploadPage() {
             const { data: docs } = await supabase.from('report_documents').select('name, kind, reader, pages, size_bytes, sha256, storage_path, facts').eq('report_id', id).order('created_at')
             const f = (r.form || {}) as Record<string, string>
             setEditId(id); setCaseType(r.case_type || 'lap'); setCaseSelected(true)
+            setBankType(isBankType(f.bankType) ? f.bankType : ''); setFormat(isFormatId(f.format) ? f.format : ''); setBranch(f.branch || ''); setAppId(f.appId || ''); setRefNo(f.refNo || ''); setBarCode(f.barCode || '')
             setBankName(f.bankName || ''); setApplicantName(f.applicantName || ''); setCoApplicant(f.coApplicant || '')
             setCurrentOwner(f.currentOwner || ''); setPropertyAddress(f.propertyAddress || '')
             setBoundaryEast(f.boundaryEast || ''); setBoundaryWest(f.boundaryWest || ''); setBoundaryNorth(f.boundaryNorth || ''); setBoundarySouth(f.boundarySouth || '')
@@ -120,6 +128,8 @@ export default function UploadPage() {
     const handleGenerate = () => {
         if (files.length === 0) { setErrorMsg('Add at least one document first.'); return }
         if (!applicantName.trim()) { setErrorMsg('Enter the applicant name.'); return }
+        if (!format) { setErrorMsg('Choose the report format: Axis Bank or Jio Credit.'); return }
+        if (!bankType) { setErrorMsg('Choose the type of bank: private or national. It decides the letterhead.'); return }
         if (!bankName.trim()) { setErrorMsg('Enter the bank name.'); return }
         if (!currentOwner.trim()) { setErrorMsg('Enter the current owner or mortgagor.'); return }
 
@@ -129,6 +139,7 @@ export default function UploadPage() {
         generations.enqueue({
             caseType, editId, files,
             form: {
+                bankType, format, branch: branch.trim(), appId: appId.trim(), refNo: refNo.trim(), barCode: barCode.trim(),
                 bankName: bankName.trim(), applicantName: applicantName.trim(), coApplicant: coApplicant.trim(),
                 currentOwner: currentOwner.trim(), propertyAddress: propertyAddress.trim(),
                 boundaryEast: boundaryEast.trim(), boundaryWest: boundaryWest.trim(),
@@ -140,6 +151,7 @@ export default function UploadPage() {
         // next one can be started while this one is generated.
         if (editId) { router.push('/generations'); return }
         setFiles([]); setKind(''); setCaseSelected(false); setCaseType(''); setErrorMsg('')
+        setBankType(''); setFormat(''); setBranch(''); setAppId(''); setRefNo(''); setBarCode('')
         setBankName(''); setApplicantName(''); setCoApplicant(''); setCurrentOwner(''); setPropertyAddress('')
         setBoundaryEast(''); setBoundaryWest(''); setBoundaryNorth(''); setBoundarySouth('')
         window.scrollTo({ top: 0 })
@@ -147,7 +159,12 @@ export default function UploadPage() {
 
     const hasEC = files.some(f => f.docType === 'ec')
     const hasRevenue = files.some(f => f.docType === 'revenue')
-    const detailsDone = !!(bankName.trim() && applicantName.trim() && currentOwner.trim())
+    // Choosing a format also fills in that bank's name, unless another name was typed.
+    const chooseFormat = (id: FormatId) => {
+        setFormat(id); setErrorMsg('')
+        setBankName(n => !n.trim() || Object.values(FORMATS).some(f => f.bank === n) ? FORMATS[id].bank : n)
+    }
+    const detailsDone = !!(format && bankType && bankName.trim() && applicantName.trim() && currentOwner.trim())
     const CaseIcon = selectedCase.icon
 
     // Shown on both steps while anything is generating: the form is free for another report.
@@ -209,7 +226,7 @@ export default function UploadPage() {
 
             </div>
             <p className="mt-8 max-w-[880px] text-[13px] leading-5 text-ink-3">
-                Every report has the same seven parts: the chronological title chain from the revenue record, the Encumbrance Certificate row by row, and the documents required before and after disbursement. It is a draft for the advocate to review and sign.
+                Every report follows the format of the bank you choose: the flow of title from the revenue record, the bank’s questions answered from the documents, the final certificate and the documents required. It is a draft for the advocate to review and sign.
             </p>
         </AppShell>
     )
@@ -409,8 +426,44 @@ export default function UploadPage() {
                     {/* 02 case details */}
                     <section id="details" className="mt-12 scroll-mt-8 border-t-2 border-double border-luxury-espresso/20 pt-10">
                         <SectionHead n="02" eyebrow="Case details" title={<>Printed on the report <em className="font-medium text-seal">exactly as typed</em></>} />
+                        <fieldset className="mb-6">
+                            <legend className="label">Report format <span className="font-normal text-ink-3">(decides the sections and their order)</span></legend>
+                            <div className="grid grid-cols-1 gap-4 @lg:grid-cols-2">
+                                {(Object.keys(FORMATS) as FormatId[]).map(id => (
+                                    <label key={id} className={`flex cursor-pointer items-start gap-3 rounded-lg border bg-white px-4 py-3 transition-colors duration-150 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 ${format === id ? 'border-luxury-espresso ring-1 ring-luxury-espresso' : 'border-line hover:border-line-strong'}`}>
+                                        <input type="radio" name="format" value={id} checked={format === id} onChange={() => chooseFormat(id)} className="mt-1 h-4 w-4 flex-none accent-luxury-espresso" />
+                                        <span>
+                                            <span className="block text-[14px] font-medium leading-6 text-ink">{FORMATS[id].label}</span>
+                                            <span className="block text-[13px] leading-5 text-ink-3">{FORMATS[id].hint}</span>
+                                        </span>
+                                    </label>
+                                ))}
+                            </div>
+                        </fieldset>
+                        <fieldset className="mb-6">
+                            <legend className="label">Type of bank <span className="font-normal text-ink-3">(decides the letterhead)</span></legend>
+                            <div className="grid grid-cols-1 gap-4 @lg:grid-cols-2">
+                                {(Object.keys(LETTERHEADS) as BankType[]).map(id => (
+                                    <label key={id} className={`cursor-pointer overflow-hidden rounded-lg border bg-white transition-colors duration-150 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 ${bankType === id ? 'border-luxury-espresso ring-1 ring-luxury-espresso' : 'border-line hover:border-line-strong'}`}>
+                                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                                        <img src={LETTERHEADS[id].head} alt="" className="block w-full border-b border-line" />
+                                        <span className="flex items-start gap-3 px-4 py-3">
+                                            <input type="radio" name="bankType" value={id} checked={bankType === id} onChange={() => { setBankType(id); setErrorMsg('') }} className="mt-1 h-4 w-4 flex-none accent-luxury-espresso" />
+                                            <span>
+                                                <span className="block text-[14px] font-medium leading-6 text-ink">{LETTERHEADS[id].label}</span>
+                                                <span className="block text-[13px] leading-5 text-ink-3">{LETTERHEADS[id].hint}</span>
+                                            </span>
+                                        </span>
+                                    </label>
+                                ))}
+                            </div>
+                        </fieldset>
                         <div className="grid grid-cols-1 gap-x-5 gap-y-5 @lg:grid-cols-2">
                             <div><label className="label" htmlFor="bank">Bank</label><input id="bank" className="field" value={bankName} onChange={e => setBankName(e.target.value)} placeholder="Axis Bank Ltd." /></div>
+                            <div><label className="label" htmlFor="branch">Branch <span className="font-normal text-ink-3">(optional)</span></label><input id="branch" className="field" value={branch} onChange={e => setBranch(e.target.value)} placeholder="Science City, Ahmedabad" /></div>
+                            <div><label className="label" htmlFor="appid">{FORMATS[format || 'axis'].idLabel} <span className="font-normal text-ink-3">(optional)</span></label><input id="appid" className="field" value={appId} onChange={e => setAppId(e.target.value)} placeholder={FORMATS[format || 'axis'].idExample} /></div>
+                            <div><label className="label" htmlFor="refno">Reference no. <span className="font-normal text-ink-3">(made for you if left empty)</span></label><input id="refno" className="field" value={refNo} onChange={e => setRefNo(e.target.value)} placeholder={FORMATS[format || 'axis'].refExample} /></div>
+                            {format !== 'jio' && <div className="@lg:col-span-2"><label className="label" htmlFor="barcode">Bar code no. <span className="font-normal text-ink-3">(optional)</span></label><input id="barcode" className="field" value={barCode} onChange={e => setBarCode(e.target.value)} /></div>}
                             <div><label className="label" htmlFor="applicant">Applicant</label><input id="applicant" className="field" value={applicantName} onChange={e => setApplicantName(e.target.value)} placeholder="Full name as in the documents" /></div>
                             <div><label className="label" htmlFor="coapp">Co-applicant <span className="font-normal text-ink-3">(optional)</span></label><input id="coapp" className="field" value={coApplicant} onChange={e => setCoApplicant(e.target.value)} /></div>
                             <div><label className="label" htmlFor="owner">Current owner or mortgagor</label><input id="owner" className="field" value={currentOwner} onChange={e => setCurrentOwner(e.target.value)} placeholder="Owner name as in the documents" /></div>

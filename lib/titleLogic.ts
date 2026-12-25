@@ -384,14 +384,17 @@ export function applyReview(html: string, edits: any): { html: string; changes: 
 }
 // What must never reach a bank (blockers): a missing section, two different overall encumbrance
 // statuses, a self-question left in the text, a section that failed to generate. A "..." is only a
-// warning — it may be part of a quotation. Each finding names the Part and quotes the sentence.
-export function reportBlockers(body: any): { blockers: string[]; warnings: string[] } {
+// warning — it may be part of a quotation. Each finding names the section and quotes the sentence.
+const SECTION_HEADS = Array.from({ length: 25 }, (_, i) => (i + 1) + '. ')
+// `heads`: how each required heading of the bank's format begins.
+export function reportBlockers(body: any, heads: string[] = SECTION_HEADS): { blockers: string[]; warnings: string[] } {
     const html = String(body || ''), blockers: string[] = [], warnings: string[] = []
-    const missing = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'].filter(n => !new RegExp('<div class="ph">\\s*PART ' + n + ' —').test(html))
-    if (missing.length) blockers.push('Missing section(s): Part ' + missing.join(', Part '))
-    // the text of each Part, so a finding can say where it is
-    const parts = html.split(/(?=<hr>\s*<div class="ph">)/).map(p => ({
-        name: p.match(/<div class="ph">\s*(PART [IVX]+)/)?.[1] || 'Before Part I',
+    const missing = heads.filter(h => !html.includes('<div class="ph">' + h)).map(h => h.replace(/[.:\s]+$/, ''))
+    if (missing.length) blockers.push('Missing section(s): ' + missing.join(', '))
+    // the text of each section, so a finding can say where it is. The bank's own questions (td.q) are
+    // left out: "…obtained?" followed by the answer "No" is a form, not a self-question.
+    const parts = html.replace(/<td class="q"[^>]*>[\s\S]*?<\/td>/g, '').split(/(?=<div class="ph">)/).map(p => ({
+        name: (n => n ? 'Section ' + n : p.match(/<div class="ph">(PART\s*–?\s*\w+)/)?.[1] || p.match(/<div class="ph">([^<]*)/)?.[1] || 'Before section 1')(p.match(/<div class="ph">\s*(\d+)\./)?.[1]),
         text: p.replace(/<\/(p|li|div|td|tr|h\d)>/gi, '$& \n').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/[ \t]+/g, ' '),
     }))
     const sentences = (re: RegExp) => parts.flatMap(p => p.text.split(/\n|(?<=[.?!])\s+(?=[A-Z("])/).filter(x => re.test(x)).map(x => p.name + ': "' + x.trim().slice(0, 300) + '"'))

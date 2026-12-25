@@ -1,4 +1,5 @@
 "use client"
+import ReportDownloads from '@/components/ReportDownloads'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { Check, Loader2, Clock, AlertTriangle, Plus, Printer, X, FolderOpen, RotateCcw } from 'lucide-react'
@@ -26,7 +27,6 @@ export default function GenerationsPage() {
 
     const running = jobs.filter(j => j.status === 'running').length
     const queued = jobs.filter(j => j.status === 'queued')
-    const print = (html: string) => { const w = window.open('', '_blank'); if (w) { w.document.write(html); w.document.close(); setTimeout(() => w.print(), 800) } }
 
     return (
         <AppShell title="Generations" width="max-w-[880px]"
@@ -93,7 +93,7 @@ export default function GenerationsPage() {
 
                                 <div className="mt-4 flex flex-wrap items-center gap-2">
                                     {j.status === 'done' && j.reportId && <Link href={'/reports/' + j.reportId} onClick={() => generations.dismiss(j.id)} className="btn btn-accent btn-sm"><FolderOpen size={14} strokeWidth={1.5} />Open the report</Link>}
-                                    {j.status === 'done' && !j.reportId && j.html && <button className="btn btn-accent btn-sm" onClick={() => setViewer(j)}><Printer size={14} strokeWidth={1.5} />Open and print</button>}
+                                    {j.status === 'done' && !j.reportId && j.html && <button className="btn btn-accent btn-sm" onClick={() => setViewer(j)}><Printer size={14} strokeWidth={1.5} />Open and download</button>}
                                     {j.status === 'error' && j.needsPlan && <Link href="/plans" className="btn btn-accent btn-sm">View plans</Link>}
                                     {j.status === 'error' && j.needsLogin && <Link href="/login?next=/generations" className="btn btn-accent btn-sm">Sign in</Link>}
                                     {j.status === 'error' && !j.needsPlan && <button className="btn btn-secondary btn-sm" onClick={() => generations.retry(j.id)}><RotateCcw size={14} strokeWidth={1.5} />Try again</button>}
@@ -108,10 +108,10 @@ export default function GenerationsPage() {
             {viewer && (
                 <div className="fixed inset-0 z-[60] flex flex-col bg-ink/40 p-3 md:p-6" onClick={() => setViewer(null)} role="dialog" aria-modal="true" aria-label={'Report for ' + viewer.label}>
                     <div className="rise mx-auto flex h-full w-full max-w-[1040px] flex-col overflow-hidden rounded-[14px] border border-line-strong bg-paper shadow-[0_24px_64px_rgb(0_0_0/0.3)]" onClick={e => e.stopPropagation()}>
-                        <div className="flex items-center justify-between gap-4 border-b border-line px-5 py-3">
+                        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-5 py-3">
                             <div className="truncate text-[15px] leading-[22px] font-medium text-ink">{viewer.label}</div>
-                            <div className="flex flex-none items-center gap-2">
-                                <button className="btn btn-secondary btn-sm" onClick={() => print(viewer.html)}><Printer size={14} strokeWidth={1.5} />Print or save as PDF</button>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <ReportDownloads html={viewer.html} />
                                 <button className="btn btn-ghost btn-sm !px-2" onClick={() => setViewer(null)} aria-label="Close"><X size={16} strokeWidth={1.5} /></button>
                             </div>
                         </div>

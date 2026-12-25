@@ -1,8 +1,10 @@
 "use client"
+import ReportDownloads from '@/components/ReportDownloads'
+import { FORMATS, isFormatId } from '@/lib/reportFormat'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
-import { ArrowLeft, Check, X, Minus, Eye, RefreshCw, Pencil, Plus, Printer, FileText, Trash2 } from 'lucide-react'
+import { ArrowLeft, Check, X, Minus, Eye, RefreshCw, Pencil, Plus, FileText, Trash2 } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import AppShell from '@/components/AppShell'
 import { forget } from '@/lib/account'
@@ -21,7 +23,7 @@ interface Doc { id: string; name: string; kind: string; pages: number | null; si
 interface Version { id: string; version: number; verdict: string; created_at: string }
 
 const FORM_ROWS: [string, string][] = [
-    ['bankName', 'Bank'], ['applicantName', 'Applicant'], ['coApplicant', 'Co-applicant'], ['currentOwner', 'Current owner or mortgagor'],
+    ['bankName', 'Bank'], ['format', 'Report format'], ['branch', 'Branch'], ['appId', 'Application / LAN ID'], ['refNo', 'Reference no.'], ['barCode', 'Bar code no.'], ['applicantName', 'Applicant'], ['coApplicant', 'Co-applicant'], ['currentOwner', 'Current owner or mortgagor'],
     ['propertyAddress', 'Property'], ['boundaryEast', 'East'], ['boundaryWest', 'West'], ['boundaryNorth', 'North'], ['boundarySouth', 'South'],
 ]
 
@@ -57,7 +59,6 @@ export default function ReportDetailPage() {
         return () => window.removeEventListener('keydown', onKey)
     }, [viewer])
 
-    const print = (html: string) => { const w = window.open('', '_blank'); if (w) { w.document.write(html); w.document.close(); setTimeout(() => w.print(), 800) } }
     const openDoc = async (d: Doc) => {
         if (!d.storage_path) return
         setBusy(d.id); setError('')
@@ -174,7 +175,7 @@ export default function ReportDetailPage() {
                     {FORM_ROWS.filter(([k]) => form[k]).map(([k, label]) => (
                         <div key={k} className={`flex items-baseline justify-between gap-6 border-t border-line py-2.5 ${k === 'propertyAddress' ? 'md:col-span-2' : ''}`}>
                             <dt className="flex-none text-[13px] leading-5 text-ink-3">{label}</dt>
-                            <dd className="text-right text-[14px] leading-5 text-ink">{form[k]}</dd>
+                            <dd className="text-right text-[14px] leading-5 text-ink">{k === 'format' && isFormatId(form[k]) ? FORMATS[form[k]].label : form[k]}</dd>
                         </div>
                     ))}
                     {!FORM_ROWS.some(([k]) => form[k]) && <p className="text-[14px] leading-[22px] text-ink-2 md:col-span-2">The case details were not recorded for this report.</p>}
@@ -302,13 +303,13 @@ export default function ReportDetailPage() {
             {viewer && (
                 <div className="fixed inset-0 z-[60] flex flex-col bg-ink/40 p-3 md:p-6" onClick={() => setViewer(null)} role="dialog" aria-modal="true" aria-label={viewer.title}>
                     <div className="rise mx-auto flex h-full w-full max-w-[1040px] flex-col overflow-hidden rounded-[14px] border border-line-strong bg-paper shadow-[0_24px_64px_rgb(0_0_0/0.3)]" onClick={e => e.stopPropagation()}>
-                        <div className="flex items-center justify-between gap-4 border-b border-line px-5 py-3">
+                        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-5 py-3">
                             <div className="min-w-0">
                                 <div className="truncate text-[15px] leading-[22px] font-medium text-ink">{report.applicant_name}</div>
                                 <div className="meta">{viewer.title}</div>
                             </div>
-                            <div className="flex flex-none items-center gap-2">
-                                <button className="btn btn-secondary btn-sm" onClick={() => print(viewer.html)}><Printer size={14} strokeWidth={1.5} />Print or save as PDF</button>
+                            <div className="flex flex-wrap items-center gap-2">
+                                <ReportDownloads html={viewer.html} />
                                 <button className="btn btn-ghost btn-sm !px-2" onClick={() => setViewer(null)} aria-label="Close"><X size={16} strokeWidth={1.5} /></button>
                             </div>
                         </div>

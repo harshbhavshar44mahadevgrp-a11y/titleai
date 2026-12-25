@@ -13,8 +13,10 @@ import { serverSupabase, quotaError } from '@/lib/supabaseServer'
 import { replyUsd, isModelOption } from '@/lib/costing'
 import {
     type ECRow, type Charge, type LC, runLC, buildLC, applyRelease, parseVerdict, parseJSON,
-    mergeByKey, mergeECRows, entryKey, sortEntries, dateKey, normNo, subjectUnit, aboutAnotherUnit, flagUnknownNondh, parseChecks, esc, safeHtml, dropPlaceholderDocs, parseAlerts, unverifiedNumbers, mergeEntries, encumbranceStatus, applyReview, reportBlockers,
+    mergeByKey, mergeECRows, sameLender, sortEntries, dateKey, normNo, subjectUnit, aboutAnotherUnit, flagUnknownNondh, parseChecks, esc, safeHtml, dropPlaceholderDocs, parseAlerts, unverifiedNumbers, mergeEntries, encumbranceStatus, applyReview, reportBlockers,
 } from '@/lib/titleLogic'
+import { type ReportData, isBankType, buildBody, buildDocument, parseLists, certificateHtml, certificateBank, numbered, splitNames, houseDates, questionList, unanswered, ecSearchText, autoRef, formatFor, isFormatId, FORMATS, type FormatId } from '@/lib/reportFormat'
+import { CASE_LABELS } from '@/lib/labels'
 
 const AI = new Anthropic()
 
@@ -93,7 +95,7 @@ const normMatchConf = (c: string): string => {
 }
 
 // §5 / §17.11 — "Paiki" is always rendered "out of" IN PROPERTY DESCRIPTIONS. Deliberately NOT
-// applied to the Part IV narrative, where the firm's gold-standard chain keeps the source
+// applied to the Section 4 narrative, where the firm's gold-standard chain keeps the source
 // wording ("14366 Sq. Mtrs. paiki 4788.66 Sq. Mtrs.") verbatim.
 const paikiOut = (s: string) => String(s == null ? '' : s).replace(/\bpaiki\b/gi, 'out of')
 
@@ -149,16 +151,7 @@ function buildLifecycleSection(lc: LC, enc: { ecResult: string; overall: string;
     return '<table class="mt"><tr><td>A. Active Mortgages</td><td>:</td><td>' + actRow + '</td></tr><tr><td>B. Released Mortgages</td><td>:</td><td>' + relRow + '</td></tr><tr><td>C. Unmatched Releases</td><td>:</td><td>' + umRow + '</td></tr>' + encRows(enc) + '</table>'
 }
 
-// ================================================================
-// CSS
-// ================================================================
-const CSS = `*{margin:0;padding:0;box-sizing:border-box}body{font-family:'Georgia','Times New Roman',serif;font-size:13px;line-height:1.9;color:#1a1a1a;max-width:920px;margin:0 auto;padding:48px 60px}.hdr{border-bottom:3px solid #1B3A6B;padding-bottom:18px;margin-bottom:18px;display:flex;justify-content:space-between}.firm{font-size:22px;font-weight:bold;color:#1B3A6B}.sub{font-size:11px;color:#555;margin-top:2px}.hdr-right{text-align:right;font-size:12px;line-height:2}.rtitle{font-size:14px;font-weight:bold;text-align:center;text-decoration:underline;text-transform:uppercase;margin:16px 0 4px}hr{border:none;border-top:1px solid #ccc;margin:16px 0}.ph{font-size:12px;font-weight:bold;text-transform:uppercase;margin:22px 0 10px;background:#1B3A6B;color:#fff;padding:7px 14px}.sph{font-size:12px;font-weight:bold;color:#1B3A6B;margin:14px 0 6px;border-left:4px solid #1B3A6B;padding-left:10px;text-transform:uppercase}.mt{width:100%;margin-bottom:10px;border-collapse:collapse}.mt td{font-size:12px;padding:5px 4px;vertical-align:top;border-bottom:1px solid #f0f0f0}.mt td:first-child{width:260px;color:#555}.mt td:nth-child(2){width:14px}.mt td:last-child{font-weight:500}p{margin-bottom:10px;text-align:justify}.prop-para{background:#f7f9fc;border-left:4px solid #1B3A6B;padding:12px 16px;margin:10px 0 14px;font-style:italic}.di,.dr{margin-bottom:16px;padding-bottom:12px;border-bottom:1px dotted #ddd}.dn{font-weight:bold}.ib{margin-bottom:18px;padding:12px 16px;border-left:4px solid #e5e7eb;background:#fafafa}.sh{display:inline-block;background:#b91c1c;color:#fff;font-size:10px;font-weight:bold;padding:2px 10px;margin-bottom:6px}.sm{display:inline-block;background:#b45309;color:#fff;font-size:10px;font-weight:bold;padding:2px 10px;margin-bottom:6px}.sl{display:inline-block;background:#1d4ed8;color:#fff;font-size:10px;font-weight:bold;padding:2px 10px;margin-bottom:6px}.it{font-weight:bold;font-size:13px;margin-bottom:6px}.sg{font-weight:bold;font-style:italic;color:#1B3A6B}ol,ul{padding-left:22px;margin-bottom:10px}ol li,ul li{margin-bottom:8px}ul.chain{padding-left:20px;margin:10px 0}ul.chain li{margin-bottom:10px;text-align:justify;line-height:1.9}table.ec-tbl{width:100%;border-collapse:collapse;margin:10px 0;font-size:11px}table.ec-tbl th{background:#1B3A6B;color:#fff;padding:6px 8px;text-align:left;font-size:10px}table.ec-tbl td{border:1px solid #ddd;padding:6px 8px;vertical-align:top}table.ec-tbl tr:nth-child(even){background:#f7f9fc}.ec-rel{color:#15803d;font-weight:bold}.ec-act{color:#b91c1c;font-weight:bold}.vc{margin-top:20px;padding:14px 18px;border:2px solid #15803d;background:#f0fdf4}.vs{margin-top:20px;padding:14px 18px;border:2px solid #b45309;background:#fffbeb}.vnc{margin-top:20px;padding:14px 18px;border:2px solid #b91c1c;background:#fff5f5}.vt{font-size:13px;font-weight:bold;text-transform:uppercase;margin-bottom:6px}.final-rec{margin-top:22px;padding:18px 22px;border:3px solid #1B3A6B;background:#EFF3FB}.fr-title{font-size:11px;font-weight:bold;color:#1B3A6B;margin-bottom:8px;text-transform:uppercase}.fr-value{font-size:16px;font-weight:bold;color:#1B3A6B}.sigrow{margin-top:50px;display:flex;justify-content:space-between}.sigbox{text-align:center}.sigline{width:200px;border-bottom:1px solid #1a1a1a;margin:0 auto 6px;height:40px}.ftr{margin-top:36px;border-top:1px solid #ccc;padding-top:14px;font-size:11px;color:#666;text-align:center}.disc{margin-top:10px;font-size:10px;color:#999;text-align:justify}.wm{font-size:10px;color:#bbb;text-align:center;margin-top:8px;letter-spacing:2px;text-transform:uppercase}@media print{body{padding:30px 40px}.ib{page-break-inside:avoid}}`
-
-function buildReport(refNo: string, appId: string, today: string, bankName: string, loanType: string, body: string): string {
-    return '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Legal Scrutiny Report</title><style>' + CSS + '</style></head><body><div class="hdr"><div><div class="firm">TITLEMATRIXAI</div><div class="sub">support@titlematrixai.com | www.titlematrixai.com</div></div><div class="hdr-right"><div><strong>Reference No.:</strong> ' + esc(refNo) + '</div><div><strong>Application ID:</strong> ' + esc(appId) + '</div><div><strong>Report Date:</strong> ' + today + '</div><div><strong>Bank:</strong> ' + esc(bankName) + '</div></div></div><div class="rtitle">LEGAL SCRUTINY REPORT — ' + esc(loanType) + '</div><hr>' + body + '<hr><div class="sigrow"><div class="sigbox"><div class="sigline"></div><div style="font-size:11px;font-weight:bold;">TITLEMATRIXAI</div><div style="font-size:10px;color:#666;">Date: ' + today + '</div></div><div class="sigbox"><div class="sigline"></div><div style="font-size:11px;font-weight:bold;">Authorised Signatory</div><div style="font-size:10px;color:#666;">' + esc(bankName) + '</div></div></div><div class="ftr">Generated by TITLEMATRIXAI | support@titlematrixai.com<div class="disc">DISCLAIMER: This Report is prepared exclusively for ' + esc(bankName) + ' for Application ID ' + esc(appId) + '. Based solely on documents produced. Does not constitute a guarantee of title.</div><div class="wm">TITLEMATRIXAI — CONFIDENTIAL — FOR BANK USE ONLY</div></div></body></html>'
-}
-
-function parseMeta(t: string) { const b = t.match(/---META---\s*([\s\S]*?)---END META---/i)?.[1] || ''; const g = (k: string) => b.match(new RegExp('^' + k + ':\\s*(.+)$', 'mi'))?.[1]?.trim() || ''; return { applicant: g('APPLICANT'), applicantAddress: g('APPLICANT_ADDRESS'), coApplicant: g('CO_APPLICANT'), coApplicantAddress: g('CO_APPLICANT_ADDRESS'), mortgagor: g('MORTGAGOR'), mortgagorAddress: g('MORTGAGOR_ADDRESS'), propertyDescription: g('PROPERTY_DESCRIPTION'), propertyBoundaries: g('PROPERTY_BOUNDARIES'), currentOwner: g('CURRENT_OWNER'), constitution: g('CONSTITUTION'), modeOfAcquisition: g('MODE_OF_ACQUISITION'), registrationDetails: g('REGISTRATION_DETAILS'), sellerType: g('SELLER_TYPE').toUpperCase(), areaTable: g('AREA_TABLE'), chargesOutsideEc: g('CHARGES_OUTSIDE_EC') } }
+function parseMeta(t: string) { const b = t.match(/---META---\s*([\s\S]*?)---END META---/i)?.[1] || ''; const g = (k: string) => b.match(new RegExp('^' + k + ':\\s*(.+)$', 'mi'))?.[1]?.trim() || ''; return { applicant: g('APPLICANT'), applicantAddress: g('APPLICANT_ADDRESS'), coApplicant: g('CO_APPLICANT'), coApplicantAddress: g('CO_APPLICANT_ADDRESS'), mortgagor: g('MORTGAGOR'), mortgagorAddress: g('MORTGAGOR_ADDRESS'), mortgagorConstitution: g('MORTGAGOR_CONSTITUTION'), borrowerAddress: g('BORROWER_ADDRESS'), propertyDescription: g('PROPERTY_DESCRIPTION'), propertyBoundaries: g('PROPERTY_BOUNDARIES'), currentOwner: g('CURRENT_OWNER'), constitution: g('CONSTITUTION'), modeOfAcquisition: g('MODE_OF_ACQUISITION'), registrationDetails: g('REGISTRATION_DETAILS'), sellerType: g('SELLER_TYPE').toUpperCase(), areaTable: g('AREA_TABLE'), chargesOutsideEc: g('CHARGES_OUTSIDE_EC') } }
 
 // Internal verdict CODES stay exactly as they were — the dashboard, reports list and the
 // `reports.verdict` column all filter on 'CLEAR' / 'CLEAR SUBJECT TO' / 'NOT CLEAR' / 'PENDING'.
@@ -222,7 +215,7 @@ NEVER "AND OTHERS" — every person named individually.
 APPLICANT = from AoS/Draft Sale Deed Buyer section ONLY. NEVER from stamp paper.
 CURRENT OWNER = from latest submitted deed.
 
-ADDRESSES — MANDATORY EXTRACTION (needed for Part I of the report):
+ADDRESSES — MANDATORY EXTRACTION (needed for Section 1 of the report):
 Extract the FULL POSTAL ADDRESS of: (a) each Borrower/Applicant (proposed purchaser), (b) each
 Co-Borrower/Co-Applicant, and (c) the Mortgagor. Take them from the address block of the
 Draft Sale Deed / Agreement for Sale / Banakhat / Allotment Letter, or from any KYC or deed
@@ -342,16 +335,18 @@ CO_APPLICANT: [every OTHER named buyer besides the first, separated by " & " if 
 CO_APPLICANT_ADDRESS: [FULL postal address of the Co-Applicant(s), same sourcing rule as APPLICANT_ADDRESS. "Not Applicable" if there is no co-applicant; "NOT PROVIDED FOR VERIFICATION" if there is one but no document states the address.]
 MORTGAGOR: [the party who will CREATE the mortgage — in a purchase case (Builder Purchase / Resale / Plot Purchase) that is the Applicant/Purchaser; in LAP / Balance Transfer / Seller BT it is the existing owner of the property. Give the full name(s).]
 MORTGAGOR_ADDRESS: [FULL postal address of the Mortgagor, same sourcing rule. "NOT PROVIDED FOR VERIFICATION" if no document states it.]
-CURRENT_OWNER: [from latest deed — full name, and "a Partnership Firm"/"Pvt Ltd" etc if applicable]
+MORTGAGOR_CONSTITUTION: [constitution of the Mortgagor named above: Individual / Partnership Firm / Private Limited Company / LLP / Trust / HUF]
+BORROWER_ADDRESS: [FULL postal address of the person named FORM_APPLICANT in the form data, who may be a different person from the purchaser. Same sourcing rule; never give one person's address as another's. "NOT PROVIDED FOR VERIFICATION" if no document states it.]
+CURRENT_OWNER: [from latest deed — full name, and "a Partnership Firm"/"Pvt Ltd" etc if applicable. Two or more owners are numbered: "(1) [name] and (2) [name]". Names only: no address, no remarks]
 CONSTITUTION: [This describes the BORROWER/APPLICANT(S) specifically — NOT the seller, NOT the developer, NOT the current owner. If the Applicant(s) are named natural persons (e.g. "Sunilkumar Rajendrabhai Patel"), Constitution = "Individual" — this applies even when there are two or more individual co-applicants. Only write "Partnership Firm" if the Applicant ITSELF is named as a firm (e.g. "M/s. XYZ, a Partnership Firm" is the actual buyer/borrower). Do not copy the seller's or developer's constitution here by mistake — check whose constitution this field is asking for every time.]
 MODE_OF_ACQUISITION: [e.g. "Sale Deed" / "Registered Sale Deed" / "Allotment by Developer" — how Current Owner acquired the property]
 REGISTRATION_DETAILS: [Document No. [X] | Dated: [DD-MM-YYYY] | SRO: [name] — of the deed by which Current Owner acquired title]
 PROPERTY_DESCRIPTION: [MANDATORY EXACT PARAGRAPH FORMAT — a SINGLE compact paragraph carrying every area figure together. Fill every blank, do not paraphrase, do not shorten, do not split into sentences:
-"Opinion on title and search in respect of immovable property bearing Flat/Unit/Shop/Plot/Sub Plot/Office No. [X] on [Nth] Floor having Carpet Area admeasuring [X] Sq. Mtrs., along with Balcony area admeasuring [X] Sq. Mtrs. and Wash area admeasuring [X] Sq. Mtrs. together with undivided proportionate share area admeasuring [X] Sq. Mtrs. in the scheme known as "[Scheme Name]" constructed over Non-Agricultural land bearing Final Plot No. [X] of T.P. Scheme No. [X] allotted in lieu of Revenue/Block/Survey/City Survey No. [X], situate lying and being at Mouje: [Village], Taluka: [Taluka], District [District]."
-Keep only the unit word that actually applies (Flat / Unit / Shop / Plot / Sub Plot / Office) — delete the others.
+"All that piece and parcel of the immovable property being Flat/Unit/Shop/Plot/Sub Plot/Office/Tenement/Row-House No. [X] on [Nth] Floor having Carpet Area admeasuring [X] Sq. Mtrs., along with Balcony area admeasuring [X] Sq. Mtrs. and Wash area admeasuring [X] Sq. Mtrs. together with undivided proportionate share area admeasuring [X] Sq. Mtrs. in the scheme known as "[Scheme Name]" constructed over Non-Agricultural land bearing Final Plot No. [X] of T.P. Scheme No. [X] allotted in lieu of Revenue/Block/Survey/City Survey No. [X], situate lying and being at Mouje: [Village], Taluka: [Taluka], District [District]."
+Keep only the unit word that actually applies (Flat / Unit / Shop / Plot / Sub Plot / Office / Tenement / Row-House; for a ground-level unit leave the floor out) — delete the others.
 If any individual area component (Balcony/Wash/UPS) is not applicable or not found in documents, omit that specific clause naturally rather than leaving a blank.
 WHERE THE DOCUMENTS GIVE CONFLICTING AREAS for the unit (see AREA_TABLE), do NOT pick or merge figures: leave the area clauses out of this paragraph and write in their place "Area and undivided land share: see the area table; to be confirmed from the registered conveyance [name it by number if known]".
-IN THIS FIELD ONLY, write "out of" wherever the source says "paiki" — e.g. "Survey No. 288 Paiki" becomes "Survey No. 288 out of". (In the Part IV narrative "paiki" is kept exactly as the source states it.)]
+IN THIS FIELD ONLY, write "out of" wherever the source says "paiki" — e.g. "Survey No. 288 Paiki" becomes "Survey No. 288 out of". (In the Section 4 narrative "paiki" is kept exactly as the source states it.)]
 PROPERTY_BOUNDARIES: [East (Purva): | West (Pashchim): | North (Uttar): | South (Dakshin): — take them from the LATEST provided deed. In a BUILDER PURCHASE case take them from the Allotment Letter / Agreement for Sale / Draft Sale Deed executed in favour of the proposed purchaser instead. Check every document including annexures. All four are mandatory.]
 SELLER_TYPE: [exactly one word — BUILDER if the party selling to the Proposed Purchaser is the builder / developer of the scheme; INDIVIDUAL if it is an owner who earlier bought the unit; UNKNOWN if the documents do not show a sale to the Proposed Purchaser.]
 AREA_TABLE: [ONE line. Every document or record that states an area for the SUBJECT UNIT, in this exact form, entries separated by " ;; ":  source document or EC row or Mutation Entry, with its number, date and page | unit number, floor and block exactly as THAT source writes them | carpet area | built-up or super built-up area | undivided land share. Write "not stated" for a figure that source does not give. Copy the figures exactly, each with its complete unit (sq. m. / sq. yards) — do NOT reconcile, average or choose between them; where the source is cut off write "sq. (unit cut off in source)".]
@@ -365,23 +360,23 @@ PERMANENT RULES — NEVER BREAK:
 1. NEVER "and others" — every name individually always
 2. Applicant = Buyer from Draft/AoS ONLY. Never from stamp paper.
 3. ALL 4 boundaries mandatory — check every document including annexures
-4. Part III (documents scrutinised) = chronological, earliest first | Part IV (title chain) = oldest first with "Thereafter,"
+4. Section 2 (documents scrutinised) = chronological, earliest first | Section 4 (title chain) = oldest first with "Thereafter,"
 5. Mortgage Release / Giro Mukeli / Bank in LEFT EC column = DISCHARGED — NEVER report as active
 6. EC Applicant name = COMPLETELY IGNORE. The EC's LAST column is never extracted and never mentioned.
 7. NEVER mention loan amount
 8. Dukan = Shop in English
-9. NEVER list mutation entries in Part I or Part II — they belong only in the Part IV narration
+9. NEVER list mutation entries in Section 1 or Section 3 — they belong only in the Section 4 narration
 
 NON-NEGOTIABLE PRINCIPLES (apply to everything you produce):
 - Never assume facts. Never create facts. Never invent ownership, dates, survey numbers or legal events.
 - Never certify title continuity where documentary support is missing. Never suppress an adverse finding.
-- Keep these four apart and never blend them: VERIFIED FACTS (Part IV) | MISSING INFORMATION (Parts VI/VII) | LEGAL ISSUES (the alerts) | LEGAL CONCLUSIONS (Part V).
+- Keep these four apart and never blend them: VERIFIED FACTS (Section 4) | MISSING INFORMATION (the document lists) | LEGAL ISSUES (the alerts) | LEGAL CONCLUSIONS (Section 25).
 - Confidence tiers, used exactly as named: MEDIUM CONFIDENCE = supported by a registered document AND a government record AND the EC AND the revenue record. LOW CONFIDENCE = supported by a single document only. NO CONFIDENCE = unsupported. There is no "HIGH" tier.
 - TITLE CERTIFICATION RULE: certify an UNCONDITIONAL clear title ONLY when ownership, title continuity, encumbrance position, revenue reconciliation and mortgageability are ALL established. Where ownership and continuity are established but one of the others is still open, certify SUBJECT TO that condition. Where title itself cannot be certified (see THE THREE VERDICTS below), the report must state exactly: INSUFFICIENT DOCUMENTATION FOR FINAL TITLE CERTIFICATION.
 - Revenue entries are CORROBORATIVE evidence, never conclusive proof of title. Revenue records are not mandatory for reconstruction where other produced documents establish the position; equally, a certified mutation entry does not require a matching deed, nor a deed a matching mutation entry.
 
 MANDATORY TERMINOLOGY AND DRAFTING STANDARD (SOP — apply to EVERY sentence you write):
-- "paiki": in the PROPERTY_DESCRIPTION field write "out of". Everywhere else — the Part IV narrative — keep "paiki" EXACTLY as the source states it, e.g. "admeasuring 14366 Sq. Mtrs. paiki 4788.66 Sq. Mtrs." That is the firm's house wording in the narrative; do not translate or drop it there.
+- "paiki": in the PROPERTY_DESCRIPTION field write "out of". Everywhere else — the Section 4 narrative — keep "paiki" EXACTLY as the source states it, e.g. "admeasuring 14366 Sq. Mtrs. paiki 4788.66 Sq. Mtrs." That is the firm's house wording in the narrative; do not translate or drop it there.
 - Use "registered under" — NEVER "registered vide". e.g. "registered under Sr. No. 4521".
 - Keep the phrase "unto and in favour of" exactly as-is.
 - Use "were entered" — NEVER "have been entered".
@@ -396,14 +391,14 @@ EC COLUMN RULE — PERMANENT:
 LEFT/Aapnar = WHO GIVES | RIGHT/Lenar = WHO RECEIVES
 BANK IN LEFT = RELEASE DEED | BANK IN RIGHT = MORTGAGE DEED
 
-PART IV "THEREAFTER" RULE:
+SECTION 4 "THEREAFTER" RULE:
 First paragraph = NO "Thereafter"
 EVERY subsequent paragraph MUST start "Thereafter,"
 RELEASED mortgage: "stands discharged vide Reconveyance/Release Deed No.[X] dated [date]"
 ACTIVE mortgage: "is subsisting and active as on date — no Release Deed found"
 
 TITLE CHAIN SOURCE — PERMANENT RULE — REVENUE RECORD ONLY, NEVER EC:
-The chronological title chain (Part IV) MUST be constructed from Revenue Record data (7/12, Village Form 7/8-A/12, FERFAR/Mutation Register entries — see Revenue Record Ground Truth) and the actual registered deeds submitted (Sale Deed, Mortgage Deed, Release Deed, Declaration Deed, Partition Deed, etc).
+The chronological title chain (Section 4) MUST be constructed from Revenue Record data (7/12, Village Form 7/8-A/12, FERFAR/Mutation Register entries — see Revenue Record Ground Truth) and the actual registered deeds submitted (Sale Deed, Mortgage Deed, Release Deed, Declaration Deed, Partition Deed, etc).
 The Encumbrance Certificate (EC) is NEVER the source for this chain. EC rows are used ONLY for encumbrance/mortgage status verification — they do not drive or anchor the historical narrative.
 Gujarat banking practice requires a minimum 20-25 year (ideally 30 year) title chain. Build it using:
 - Old/original Survey Numbers (pre-TP Scheme allotment) found in any deed or revenue record
@@ -419,12 +414,12 @@ ENTRY COVERAGE: The Revenue Record Ground Truth lists the Mutation/FERFAR entrie
 EC ANALYSIS FORMAT (exactly like this):
 EC bearing E-Application No. [APP_NO] dated [DATE] for search period [FROM] to [TO] issued by Inspector General of Registration, Revenue Department, Government of Gujarat. [N] registered transactions found on row-by-row examination.
 
-PART V LEGAL OPINION (standard certifying language, to be used only when the title genuinely is clear):
+SECTION 25 FINAL CERTIFICATE (standard certifying language, to be used only when the title genuinely is clear):
 "On perusal of the copies of documents referred to herein above, which I believe to be true and genuine and on examination of the entire chain of the documents and what is stated herein above, I do hereby certify that the right, title and interest of [CURRENT OWNER] in respect of the property described hereinabove are covered with all respective Title Deeds the above referred property is legal, clear, marketable, free from anomalies, valid and after the execution and registration of Sale Deed unto and in favour of [APPLICANT], He/She/They will have legal, clear, marketable, free from anomalies, valid and binding on the Mortgagor and a valid Registered Mortgage can be created, beyond reasonable doubt.
 The said immovable property is enforceable under SARFAESI Act, and further no permission for creation of mortgage is required to be obtained from any government authority.
 The property can be accepted by the way of SECURITY for the loan/advances granted or to be granted and a valid Equitable/Registered Mortgage can be created over the said property in favour of your bank."
 
-MORTGAGEABILITY (Part V): classify the property as exactly one of — Mortgageable / Conditionally Mortgageable / Not Mortgageable — and state the lending risk on the two permitted tiers: MODERATE or LOW. Keep the reasoning short and summarised, not exhaustive prose.
+MORTGAGEABILITY (Section 25): classify the property as exactly one of — Mortgageable / Conditionally Mortgageable / Not Mortgageable — and state the lending risk on the two permitted tiers: MODERATE or LOW. Keep the reasoning short and summarised, not exhaustive prose.
 
 ENCUMBRANCE SOURCE RULE: the encumbrance position (which charges are active, which are released) is
 taken ONLY from the EC GROUND TRUTH block, which is built solely from the file the user uploaded
@@ -481,11 +476,11 @@ FINAL_VERDICT: NOT CLEAR`)
 }
 
 // ================================================================
-// STEP 3A — PART I SYSTEM
+// STEP 3A — SECTION 2: DOCUMENTS VERIFIED
 // ================================================================
-const S3A = `Generate HTML for PART III ONLY — Description of Documents Verified / Scrutinized.
+const S3A = `Generate HTML for SECTION 2 ONLY — Description of the Documents Verified / Scrutinized.
 ${FIDELITY}
-(Part I — Borrower, Mortgagor and Current Ownership — and Part II — Property Description with Boundaries — are generated separately and already appear before this. Start directly with Part III.)
+(The heading and every other section are printed by the system. Write the entries only.)
 
 ═══ STRICT INPUT-DRIVEN RULE — THIS OVERRIDES EVERY OTHER CONVENIENCE DEFAULT ═══
 - List ONLY documents that were ACTUALLY uploaded / produced for scrutiny. If one document was
@@ -511,16 +506,19 @@ ${FIDELITY}
   appears on such a list.
 
 ═══ EXACT TEMPLATES — use the one matching each uploaded document ═══
-- Registered Deed: Copy of "[Document Type]" dated "[Execution Date]" registered under Serial No. "[Registration Number]" executed by "[Executant]" unto and in favour of "[Claimant]".
-- Government Order: Copy of "[Order Type]" bearing No. "[Order Number]" dated "[Order Date]" issued by "[Authority Name]".
-- Government Permission: Copy of "[Permission Type]" bearing No. "[Permission Number]" dated "[Permission Date]" issued by "[Authority Name]".
-- Certificate: Copy of "[Certificate Type]" bearing No. "[Certificate Number]" dated "[Certificate Date]".
-- RERA: Copy of Gujarat RERA Registration Certificate bearing Registration No. "[Registration Number]" dated "[Registration Date]".
-- Encumbrance Certificate: Encumbrance Certificate dated "[EC Date]" covering the search period from "[From Year]" to "[To Year]".
-- Revenue Record: Copy of Revenue Record pertaining to Survey No. "[Survey Number]".
-- Property Card: Copy of Property Card pertaining to City Survey No. "[City Survey Number]".
+(Leave out the square brackets and never print quotation marks around a value.)
+- Registered Deed: Copy of Registered [Document Type] No. [Registration Number] dated [DD.MM.YYYY] executed by [Executant] in favour of [Claimant].
+- Draft or unregistered deed: Draft [Document Type] executed by [Executant] in favour of [Claimant].
+- Share Certificate: Copy of Share Certificate No. [Number] dated [DD.MM.YYYY] issued by [Society] in favour of [Holder].
+- Government Order: Copy of [Order Type] No. [Order Number] dated [DD.MM.YYYY] issued by [Authority Name].
+- Government Permission: Copy of [Permission Type] No. [Permission Number] dated [DD.MM.YYYY] issued by [Authority Name].
+- Certificate: Copy of [Certificate Type] No. [Certificate Number] dated [DD.MM.YYYY] issued by [Issuer].
+- RERA: Copy of Gujarat RERA Registration Certificate No. [Registration Number] dated [DD.MM.YYYY].
+- Encumbrance Certificate: Encumbrance Certificate dated [DD.MM.YYYY] covering the search period from [From] to [To].
+- Revenue Record: Copy of Revenue Record pertaining to Survey No. [Survey Number].
+- Property Card: Copy of Property Card pertaining to City Survey No. [City Survey Number].
 - Mutation Entries: Computerized Mutation Entries for the Search Period.
-- Notarized Document: Copy of Notarized "[Document Type]" dated "[Date]" executed by "[Party Name]".
+- Notarized Document: Copy of Notarized [Document Type] dated [DD.MM.YYYY] executed by [Executant] in favour of [Claimant].
 
 FORMAT — one <div class="di"> per ACTUALLY-PRODUCED document, nothing more:
 <div class="di"><p><span class="dn">1.</span> [the exact template sentence for that document]</p></div>
@@ -538,23 +536,21 @@ omit it because you are unsure what to call it.
 ORDER: chronological — earliest document first, latest last. Never randomised. A document whose
 date cannot be determined goes LAST — ordering must never cause a document to be dropped.
 
-NOTHING ELSE goes in this Part: a document that is only mentioned inside a produced file (a recital, a
+NOTHING ELSE goes in this section: a document that is only mentioned inside a produced file (a recital, a
 Title Search Report, a List of Documents, an EC row, a mutation entry) was not produced and is NOT
 listed here. Write no second list and no sub-heading.
 
-START: <hr><div class="ph">PART III — DESCRIPTION OF DOCUMENTS VERIFIED / SCRUTINIZED</div>
-<p>The following documents have been produced for examination and scrutiny:</p>
-END: after the last entry.`
+START with the first <div class="di">, with no heading before it. END after the last entry.`
 
 // ================================================================
-// STEP 3B — PART IV — CHRONOLOGICAL TITLE CHAIN (house-format writer)
+// STEP 3B — SECTION 4: FLOW OF TITLE (house-format writer)
 // ================================================================
 // The firm's required chain format is a single flowing chronological narrative of PROPERTY
 // history — an opening "belonged to" line, then one bullet per title-affecting event.
 // Crucially the chain is NOT only Nondh entries: NA/Collector orders, NOCs, Development
 // Permission, construction, project mortgage and finally the Builder→Purchaser document all
 // appear as their own bullets, in date order, interleaved with the mutation bullets.
-const S3B = `You are writing PART IV — CHRONOLOGICAL TITLE CHAIN AND HISTORY OF PROPERTY, in the firm's mandatory house format.
+const S3B = `You are writing SECTION 4 — TRACING / FLOW OF TITLE, in the firm's mandatory house format: ONE numbered list, one item per event.
 ${FIDELITY}
 
 LANGUAGE: Formal English, third person. NEVER Gujarati script. Dates ALWAYS as DD.MM.YYYY.
@@ -563,8 +559,8 @@ LANGUAGE: Formal English, third person. NEVER Gujarati script. Dates ALWAYS as D
 THIS IS THE EXACT FORMAT — COPY ITS STRUCTURE AND PHRASING EXACTLY
 (The names/numbers below are ONLY a worked example. Use the REAL data from your context.)
 ═══════════════════════════════════════════
-<p>For the available documents and revenue records presented before me, it transpires that Prior to the year 1994, the agricultural land bearing Survey No. 210 admeasuring 16299 Sq. Mtrs. belonged to Mathurbhai Parsottamdas, Prahladbhai Parsottamdas and Somabhai Parsottamdas.</p>
-<ul class="chain">
+<ol class="chain">
+<li>Originally, prior to the year 1994, the agricultural land bearing Survey No. 210 admeasuring 16299 Sq. Mtrs. was owned and possessed by Mathurbhai Parsottamdas, Prahladbhai Parsottamdas and Somabhai Parsottamdas.</li>
 <li>Thereafter, as per the Mutation Entry No. 2302 dated 14.02.1995 of the revenue records, it transpires that the said Somabhai Parsottamdas died. Hence name of his legal heirs i.e. Amrutbhai Somabhai, Ramanbhai Somabhai, Lilaben Somabhai, Indiraben Somabhai, Premilaben Somabhai and Puriben wd/o Somabhai Parsottambhai were mutated in the revenue records. A note to this entry has been certified by Concern Authority in the revenue records.</li>
 <li>Thereafter, as per the Mutation Entry No. 2369 dated 13.10.1995 of the revenue records, it transpires that the said Mathurbhai Parsottamdas had sold, conveyed and transferred his portion of share i.e. 1/3 portion of share from the survey No. 210 admeasuring 14366 Sq. Mtrs. paiki 4788.66 Sq. Mtrs. unto and in favour of Vinodchandra Shantilal Parikh HUF by executing sale deed registered under Sr. No. 4739 dated 28.09.1995. A note to this entry has been certified by Concern Authority in the revenue records.</li>
 <li>Thereafter, as per the Mutation Entry No. 2887 dated 15.11.2003 of the revenue records, it transpires that the Collector, Gandhinagar by vide its order dated 24.10.2003 granted Non-Agricultural use permission for residential purpose of the land bearing survey No. 210.</li>
@@ -577,13 +573,14 @@ THIS IS THE EXACT FORMAT — COPY ITS STRUCTURE AND PHRASING EXACTLY
 <li>Thereafter, State Level Environment Impact Assessment Authority Gujarat had issued Environment Clearance Certificate vide No. SEIAA/GUJ/EC/8(a)/1984/2021 dated 20.12.2021 in relation to the said scheme.</li>
 <li>Thereafter, M/s. S.B REALTY, a partnership firm, had availed a project loan from Bajaj Housing Finance Limited by executing a Registered Mortgage Deed No. 37424 dated 24.08.2022.</li>
 <li>Thereafter, said M/s. S.B REALTY, a Partnership firm through its authorized partner had sold, conveyed and transferred the said property bearing Flat No. 401 on Fourth floor of Block "D" having RERA Carpet area admeasuring 138.09 Sq. Mtrs. along with wash area admeasuring 5.60 Sq. Mtrs. and Balcony area admeasuring 8.60 Sq. Mtrs.; Total area admeasuring 152.29 Sq. Mtrs. in the scheme known as "SATVAN HARMONY" together with undivided portion of share in land admeasuring 39.64 Sq. Mtrs.; constructed on Non-Agricultural land bearing Final Plot No. 49/1/2 admeasuring 8020 Sq. Mtrs. of Town Planning Scheme No. 01 (KOBA) allotted in lieu of Survey No. 210/001 admeasuring 8564 Sq. Mtrs.; situated, lying &amp; being at Mouje: Koba, Taluka: Gandhinagar of Registration District Gandhinagar &amp; Sub District Gandhinagar Zone – 02 within state of Gujarat unto and in favour of (1) Sunilkumar Rajendrabhai Patel &amp; (2) Pradip Rajendrabhai Patel by executing agreement to sale registered under Sr. No. 3342 dated 05.02.2026.</li>
-</ul>
+</ol>
 ═══════════════════════════════════════════
 
 MANDATORY STRUCTURE:
-1. ONE opening <p>: "For the available documents and revenue records presented before me, it transpires that Prior to the year [YEAR], the agricultural land bearing Survey No. [X] admeasuring [X] Sq. Mtrs. belonged to [original owner names]." — take the earliest owner/year the documents actually establish. If the earliest year is not established, open with "For the available documents and revenue records presented before me, it transpires that the land bearing Survey No. [X] admeasuring [X] Sq. Mtrs. belonged to [names]."
-2. Then ONE <ul class="chain"> containing ONE <li> per title-affecting event, EARLIEST → LATEST. Every <li> starts with "Thereafter, ".
-3. Close </ul>. Write NOTHING after it.
+1. ONE <ol class="chain"> containing ONE <li> per title-affecting event, EARLIEST → LATEST. Do not type the numbers: the list numbers itself.
+2. The FIRST <li> states the root of title: "Originally, [prior to the year [YEAR], ]the [agricultural ]land bearing Survey No. [X][ admeasuring [X] Sq. Mtrs.] at Mouje [Village] was owned and possessed by [original owner names][ by way of [deed] dated [DD.MM.YYYY]]." — the earliest owner and year the documents actually establish.
+3. EVERY later <li> starts with "Thereafter, ".
+4. Close </ol>. Write NOTHING after it.
 
 THE CHAIN IS PROPERTY HISTORY — NOT ONLY MUTATION ENTRIES:
 Include, in date order, EVERY title-affecting event the documents establish:
@@ -609,7 +606,8 @@ SENTENCE PATTERNS — use these exactly:
 
 MANDATORY LAST BULLET — NEVER OMIT:
 The FINAL <li> must record the document by which the Proposed Purchaser acquires the property:
-"Thereafter, said [BUILDER/SELLER][ through its authorized partner] had sold, conveyed and transferred the said property bearing [FULL unit description — unit no., floor, block, carpet/wash/balcony/total area, scheme name, undivided share, Final Plot No., T.P. Scheme No., in lieu of Survey No., Mouje/Taluka/District] unto and in favour of [(1) PURCHASER &amp; (2) CO-PURCHASER] by executing [agreement to sale / sale deed / allotment] registered under Sr. No. [NO] dated [DD.MM.YYYY]."
+"Thereafter, said [BUILDER/SELLER][ through its authorized partner] had sold, conveyed and transferred the said property bearing [FULL unit description — unit no., floor, block, carpet/wash/balcony/total area, scheme name, undivided share, Final Plot No., T.P. Scheme No., in lieu of Survey No., Mouje/Taluka/District] unto and in favour of [(1) PURCHASER &amp; (2) CO-PURCHASER] by executing [sale deed] registered under Sr. No. [NO] dated [DD.MM.YYYY]."
+That wording is ONLY for a registered sale deed. Where the document is a draft, an agreement for sale / Banakhat or an allotment, nothing has been conveyed yet, so write instead: "Thereafter, [SELLER] agreed to sell the said property bearing [FULL unit description] in favour of [PURCHASER] by way of [Draft Sale Deed / Agreement for Sale / Letter of Allotment][ registered under Sr. No. [NO]][ dated [DD.MM.YYYY]]."
 Use the Draft Sale Deed / Registered Agreement for Sale (Banakhat) / Notarized Agreement for Sale / Letter of Allotment actually produced. If NONE was produced, write instead:
 "Thereafter, no Draft Sale Deed, Agreement for Sale, Banakhat or Letter of Allotment executed by the Builder unto and in favour of the Proposed Purchaser has been produced — NOT PROVIDED FOR VERIFICATION."
 
@@ -631,17 +629,15 @@ ABSOLUTE RULES:
 - CERTIFICATION STATUS (each Ground Truth entry carries "Status:"): a CERTIFIED entry is narrated in the usual pattern. An entry that is Rejected or Cancelled IS included, at its place in date order, in this pattern: "Thereafter, Mutation Entry No. [NO] dated [DD.MM.YYYY] was made to record [what it sought to record]; the said entry was rejected / cancelled[ on dated [DD.MM.YYYY]][ by / pursuant to (order)], and therefore [what that means for the entry or title it concerned]." — never narrate it as if it moved title. A Disputed, Pending or Uncertified entry is likewise included and stated as such. Where an entry contradicts, corrects or cancels another entry, name that other entry. A purely administrative entry stays out. "Status: not stated" means only that the status column could not be read: narrate the entry without the certification sentence.
 - Do NOT require every mutation entry to have a matching deed, or every deed to have a matching mutation entry. Reconstruct from the best available evidence.
 
-START: <hr><div class="ph">PART IV — CHRONOLOGICAL TITLE CHAIN AND HISTORY OF PROPERTY</div>
-END: after the closing </ul>. The EC details (the sub-heading and the row-by-row table) are emitted by the system and follow your output — do not write them yourself, and write no summary or closing paragraph after the list.`
+START with <ol class="chain">, with no heading before it. END after the closing </ol>. Write no EC details, note, summary or closing paragraph.`
 
 // ================================================================
 // STEP 3C2 — ALERTS. NOT printed in the report: saved as summary.alerts and shown on the report page.
 // ================================================================
 const S3C2 = `Generate HTML for the ALERTS ONLY. They are shown to the advocate on the website and are NOT printed in the report. Formal English, NEVER Gujarati script.
 ${FIDELITY}
-Write no heading, nothing before the first alert and nothing after the last alert. The Part IV EC details
-(sub-heading and row-by-row table) are emitted by the system — do not write or repeat them, and do
-not add any regulatory-compliance table or title-chain summary of your own.
+Write no heading, nothing before the first alert and nothing after the last alert. Do not repeat the EC
+table, and do not add any regulatory-compliance table or title-chain summary of your own.
 
 CORE RULE: Never assume facts. Never create facts. Never suppress an adverse finding.
 
@@ -684,46 +680,27 @@ If no adverse finding exists on the documents produced, write a single <div clas
 END: after the last alert.`
 
 // ================================================================
-// STEP 3D — PARTS VII-XI SYSTEM
-// ================================================================
-const S3D1 = `Generate HTML for PART V — LEGAL OPINION ONLY. Formal English. Keep it summarised — this is an opinion, not a restatement of the file.
-
-<hr><div class="ph">PART V — LEGAL OPINION</div>
-<p>[Legal opinion — 4 to 6 sentences. If the title is clear, expressly state that: legal title is established; marketable title is established; mortgageable title is established; SARFAESI enforceability is established; and the security is acceptable. If defects exist, issue a QUALIFIED opinion instead and state the defect. Cover: whether ownership and title continuity are established from the revenue record mutation chain and the documents produced; the encumbrance/mortgage position (subsisting or fully discharged, with the release/reconveyance deed if any); and any conditions the bank must satisfy. Do not repeat the chain — state its conclusion.]</p>
-
-ABSOLUTE RULE: NEVER issue an unconditional approval when a CRITICAL risk exists (e.g. a TITLE BREAK, or any ownership transition unsupported by documentary evidence). In that event the opinion must be qualified and the report must not certify a clear and marketable title.
-TITLE CERTIFICATION RULE: an unconditional certificate requires ownership, title continuity, encumbrance position, revenue reconciliation and mortgageability to ALL be established; an open item among the last three is stated as a condition of the opinion.
-
-THE VERDICT IN YOUR CONTEXT IS FINAL — it was decided on the full analysis. Write the opinion that supports THAT verdict: certify in the standard language when it is "CLEAR AND MARKETABLE TITLE"; certify subject to the stated conditions when it is "CLEAR TITLE SUBJECT TO CONDITIONS"; decline to certify only when it is "INSUFFICIENT DOCUMENTATION FOR FINAL TITLE CERTIFICATION". Never reach a different conclusion from the verdict given.
-
-START: <hr><div class="ph">PART V — LEGAL OPINION</div>
-RESULT: open the opinion by stating, in capitals, exactly one of CLEAR / QUALIFIED / NOT ESTABLISHED, then the reasons and the conditions. Use that same word wherever the result is referred to again.
-CONSISTENCY: the opinion must agree with the chain and the encumbrance status. The alerts are NOT printed in the report, so never refer the reader to them: state every defect that qualifies the title here, in the opinion itself. Do not say that the chain is supported by registered deeds when those deeds were not produced — say what it rests on (the EC, the revenue record). Where a charge exists outside the EC, do not describe the property as free from encumbrances.
-
-END: after the legal opinion paragraph. Do NOT write a final recommendation or a disbursement direction.`
-
-// ================================================================
 // STEP 4 — FINAL REVIEW. A second, separate request checks the drafted report against the case
 // file. It corrects errors only: it returns exact spans of the draft with their replacements
 // (applied in code by applyReview), and the points a person must verify. It never rewrites.
 // ================================================================
-const REVIEW = `You are the final reviewer of a Legal Scrutiny Report for a bank. The DRAFT REPORT (HTML) is in the user message, followed by an ALERTS block that is shown on the website and never printed in the report; its source material is the CASE FILE above. Correct errors only. Do not rewrite, shorten or restyle correct text, and do not add facts that are not in the sources.
+const REVIEW = `You are the final reviewer of a Title Search Report for a bank. The DRAFT REPORT (HTML) is in the user message, followed by an ALERTS block that is shown on the website and never printed in the report; its source material is the CASE FILE above. Correct errors only. Do not rewrite, shorten or restyle correct text, and do not add facts that are not in the sources.
 
 Check every item:
 1. Drafting notes, self-questions, reasoning, unfinished sentences, stray "..." and repeated text are removed.
 2. Every name, date, deed number, entry number, area and amount matches the source.
 3. Every "before", "after", "during" and "pending" statement is correct on the actual dates.
 4. The title chain is in order of deed, order or event date.
-5. Part III lists only documents that were produced, and every document has the same status (produced, or not produced) everywhere. Never add an unproduced document to Part III.
+5. Section 2 lists only documents that were produced, and every document has the same status (produced, or not produced) everywhere. Never add an unproduced document to Section 2.
 6. No unproduced deed is described as if it was read.
 7. Areas from different documents are not combined, and units are complete and converted correctly (1 sq. yard = 0.836 sq. m.; H-AA-SS = H x 10000 + AA x 100 + SS sq. m.).
-8. The EC result says NIL or lists entries. There is only one overall status, and it is NOT CLEAR if any charge is unreleased. (The two status lines "D. EC Result" and "E. Overall Encumbrance Status" are printed by the system: do not change them; correct any OTHER sentence that disagrees with them.)
+8. The EC result says NIL or lists entries. There is only one overall status, and it is NOT CLEAR if any charge is unreleased. (The answers to questions 10 A) and 10 B) are printed by the system: do not change them; correct any OTHER sentence that disagrees with them.)
 9. Each case states who filed it, and any same-name link with the title chain is flagged.
 10. Different persons are not treated as one person.
 11. Every alert is a real risk, at the right level, and no serious point is left only in the title chain.
-12. Parts VI and VII list only documents the borrower can submit, plus the List of Documents (LOD) from the bank. Never add an item to them; remove one that was already produced. The seller's-loan sequence is the same everywhere it is stated. No direction tells the Bank to pay a developer's project lender.
-13. The opinion uses one result word throughout, agrees with the chain and the encumbrance status, states every defect that qualifies the title, and does not refer to the alerts.
-14. All seven Parts are present. There is no final recommendation.
+12. The four document lists of section 25 name only documents the borrower can submit, plus the List of Documents (LOD) from the bank. Never add an item to them; remove one that was already produced. The seller's-loan sequence is the same everywhere it is stated. No direction tells the Bank to pay a developer's project lender.
+13. The final certificate (section 25) is fixed wording printed by the system: never change it. If it disagrees with the flow of title or the answers to the bank's questions, say so in "verify".
+14. The answers in sections 5 to 24 agree with each other and with the flow of title. "Not Applicable" is not used where the documents show something. Never change the wording of the bank's questions (the left-hand cells) or the numbering. The Note under section 4 and the Remarks at the end carry the same text: correct both together.
 15. No uploaded file names are printed.
 16. Each sentence agrees with the next one in the same paragraph, and no alert contradicts itself.
 17. No document is listed twice under different names.
@@ -741,28 +718,41 @@ Output ONLY this JSON, nothing before or after it:
 If nothing needs correcting, return {"edits":[],"verify":[...]}.`
 
 // ================================================================
-// STEP 3E — PARTS VI-VII (documents required before and after disbursement)
+// STEP 3E — THE DOCUMENT LISTS AT THE END OF THE REPORT
 // ================================================================
-const S3D2 = `Generate HTML for PART VI and PART VII ONLY. Formal English. These follow Part V.
-Every item is ONE line: <li><strong>[Document Name]</strong> — [purpose in a few words, naming the deed / order / lender it concerns]</li>.
+const S3D2 = (f: FormatId) => `Generate HTML for the DOCUMENT LISTS at the end of the report. Formal English. No headings: the system prints them.
+Output exactly these lists, in this order, and nothing else:
+${FORMATS[f].lists.map(([id]) => '<ol data-list="' + id + '">...</ol>').join('')}
+Every item is ONE line naming the document fully: <li>Original Registered Sale Deed No. [X] dated [DD.MM.YYYY] executed by [Executant] in favour of [Claimant] along with its registration receipt (RR).</li> Give numbers, dates and parties wherever they are known; never invent one.
 
-WHAT MAY BE LISTED — THIS IS THE MAIN RULE. These lists are handed to the borrower to act on. List ONLY a document the borrower (or the seller / builder on the borrower's behalf) can actually obtain and submit, plus the ONE document the bank itself supplies: the List of Documents (LOD).
-- NEVER list a bank's or lender's internal paper, an action the Bank performs itself (creating the mortgage, CERSAI registration, noting of lien, insurance, payment steps), a corrected search report, or a direction.
-- NEVER list a document that was already produced, and never one that does not apply to THIS case.
-- Do not turn every gap in the file into an item: old root-of-title deeds, earlier owners' deeds and papers of past court or revenue proceedings are NOT listed.
-- One document, one line. Keep it short: normally 3 to 8 items in Part VI and 1 to 4 in Part VII.
+WHAT MAY BE LISTED — THIS IS THE MAIN RULE. These lists are handed to the borrower to act on. List ONLY a document the borrower (or the seller / builder / society on the borrower's behalf) can actually obtain and submit, plus the ONE document the bank itself supplies: the List of Documents (LOD).
+- NEVER list a bank's or lender's internal paper, an action the Bank performs itself (CERSAI registration, insurance, payment steps), a corrected search report, or a direction.
+- NEVER list one that does not apply to THIS case. A copy that was produced is not asked for again as a copy; its ORIGINAL may be asked for.
+- Do not turn every gap in the file into an item: earlier owners' papers that nobody in this transaction holds, and papers of past court or revenue proceedings, are NOT listed.
+- One document, one line, once per list.
 
-<hr><div class="ph">PART VI — DOCUMENTS REQUIRED PRE-DISBURSEMENT</div>
-<ol>[Only from this list, each only if it applies and is not already produced:
-FIRST, in a builder purchase, resale, balance transfer or seller balance transfer: List of Documents (LOD), to be provided by the bank.
-THEN, to be submitted by the borrower: the registered Agreement for Sale / Allotment Letter in the borrower's favour, or the draft Sale Deed | the present owner's own acquisition deed | the Encumbrance Certificate | the current 7/12 and 8-A or Property Card | N.A. order | sanctioned plan / Development Permission | BU / occupancy permission | RERA registration certificate | society NOC and share certificate (resale) | latest property tax receipt | the NOC or release letter for the unit from each lender whose charge is not released.]</ol>
+${FORMATS[f].listRules}
 
-<hr><div class="ph">PART VII — DOCUMENTS REQUIRED POST-DISBURSEMENT</div>
-<ol>[Only from this list, each only if it applies: the original registered Sale Deed in the borrower's favour with its registration receipt and Index-II (a purchase case) | the original title deeds named in the LOD | the No Due Certificate and registered release deed of an earlier lender whose loan is being closed | the mutation entry in the purchaser's name (a purchase case). If none applies, write the single item <li>No further document is required.</li>]</ol>
+If a list has nothing that applies, write the single item <li>No further document is required.</li>. Never leave a list out.`
 
-START: <hr><div class="ph">PART VI — DOCUMENTS REQUIRED PRE-DISBURSEMENT</div>
-END: after the closing </ol> of Part VII. Write no recommendation, verdict or closing paragraph.`
+// ================================================================
+// STEP 3F — THE BANK'S QUESTIONS (each bank's own: lib/reportFormat.ts)
+// ================================================================
+const S3Q = (f: FormatId) => `You answer the bank's standard questions in a title report, as the scrutinising advocate. Formal English, NEVER Gujarati script.
+${FIDELITY}
+RULES:
+- Answer ONLY from the case file. Each answer is one to three short sentences; give the exact number, date and name wherever the documents have one.
+- "Not Applicable." (or "N. A.", where a question says so) means the question cannot apply to this property or this transaction. It is NOT a substitute for "I do not know": where the question applies but the documents do not answer it, write "Not ascertainable from the documents produced; to be verified."
+- Never suppress an adverse finding, and never claim a visit, a search or a website check that the documents do not show.
+- A purchaser is not the owner yet: until a registered sale deed in their favour is produced, their rights are stated as arising after its execution and registration.
+- Plain text only, no HTML and no quotation marks around the answer. Do not refer to the alerts or to uploaded file names.
 
+THE QUESTIONS (key, question, how to answer):
+${questionList(f)}
+
+"NOTE": the discrepancies between the documents that the parties must correct or verify before the final deed is executed — for example a Final Plot number that differs between the sale deed and the 7/12. Name each document with its number and date, give both readings, and say what must be verified or corrected. Two to five sentences in all. Follow the comparison rules: a doubtful reading of a scan is not a discrepancy. Write "" if there is none.
+
+Output ONLY one JSON object, with every key above and "NOTE", each value a string.`
 
 // ================================================================
 // EC PRE-SCREEN PROMPT
@@ -960,10 +950,10 @@ const COMPARE_RULES = `=== HOW TO COMPARE THE DOCUMENTS (applies to every part o
 (i) Never explain away a contradiction with an assumption. State both readings and write "to be confirmed".
 (j) Refer to every document by its TYPE, NUMBER and DATE. Never print the name of an uploaded file (such as "lod.pdf") anywhere in the report.
 (k) FINISHED STATEMENTS ONLY. Do all checking before you write. The report carries no reasoning, no self-questions ("Is it ...? No"), no drafting notes, no unfinished sentences and no "...".
-(l) Part III lists ONLY the documents produced. A document that is only referred to is never listed there, and is never described anywhere as if it was read. One document called by two names (for example a Rectification Deed and a Correction Deed of the same number and date) is ONE document: list it once.
+(l) Section 2 lists ONLY the documents produced. A document that is only referred to is never listed there, and is never described anywhere as if it was read. One document called by two names (for example a Rectification Deed and a Correction Deed of the same number and date) is ONE document: list it once.
 (o) QUOTATIONS: when quoting a document, copy a complete phrase. Never use an ellipsis.
 (m) LITIGATION PARTIES: for each case state who filed it and who the opposite party is. Where the person who filed it bears the same name as a former owner, heir, seller or partner in the chain, say so in the alert and ask that the identity be confirmed. When comparing dates, include the dates on which the case was FILED and DECIDED; where the filing date is not known, do not say the case was pending on the date of a deed. Compare the parties to each case with the buyers and sellers in every deed and mutation entry — including rejected entries and other units in the project — and state any match.
-(n) THE EC RESULT is written "NIL" (or lists the entries) — never "CLEAR". "CLEAR" / "NOT CLEAR" belong only to the Overall Encumbrance Status, which is printed once, by the system.
+(n) THE EC RESULT is written "NIL" (or lists the entries) — never "CLEAR". "CLEAR" / "NOT CLEAR" belong only to the overall encumbrance position. The answer to question 10 B), printed by the system, states it.
 `
 
 // ================================================================
@@ -1040,8 +1030,11 @@ export async function POST(req: NextRequest) {
         }
 
         const images: any[] = Array.isArray(body.images) ? body.images : []
-        const caseType = str(body.caseType || 'lap', 40), appId = str(body.appId || 'AUTO', 60)
-        const bankName = str(body.bankName || 'Bank'), loanType = str(body.loanType || 'Loan Against Property', 80)
+        const caseType = str(body.caseType || 'lap', 40), appId = str(body.appId, 60).trim()
+        const bankName = str(body.bankName || 'Bank'), branch = str(body.branch).trim(), barCode = str(body.barCode, 60).trim()
+        // The type of bank decides the letterhead, and only that (the sections and their order are the bank's format).
+        const bankType = isBankType(body.bankType) ? body.bankType : 'private'
+        const format: FormatId = isFormatId(body.format) ? body.format : formatFor(bankName)
         const applicantName = str(body.applicantName), coApplicant = str(body.coApplicant), currentOwner = str(body.currentOwner)
         const propertyAddress = str(body.propertyAddress, 1500)
         const boundaryEast = str(body.boundaryEast), boundaryWest = str(body.boundaryWest)
@@ -1128,18 +1121,8 @@ export async function POST(req: NextRequest) {
             }
         }
 
-        const today = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: '2-digit', year: 'numeric' })
-        const refNo = 'TITLEMATRIXAI/' + new Date().getFullYear() + '/' + String(Date.now()).slice(-4)
-        // §2 — the full case-classification list. The upload form currently offers the first five;
-        // the rest are here so a case type added to the form needs no change in this route.
-        const loanMap: Record<string, string> = {
-            builder_purchase: 'BUILDER PURCHASE', resale: 'RESALE PURCHASE', bt: 'BALANCE TRANSFER',
-            seller_bt: 'SELLER BALANCE TRANSFER', lap: 'LOAN AGAINST PROPERTY / MORTGAGE',
-            self_construction: 'SELF-CONSTRUCTION', composite: 'COMPOSITE LOAN', plot_purchase: 'PLOT PURCHASE',
-            industrial: 'INDUSTRIAL PROPERTY', commercial: 'COMMERCIAL PROPERTY', agricultural: 'AGRICULTURAL PROPERTY',
-            leasehold: 'LEASEHOLD PROPERTY', govt_allotted: 'GOVERNMENT ALLOTTED PROPERTY',
-            inherited: 'INHERITED PROPERTY', gift: 'GIFT PROPERTY',
-        }
+        const today = new Date().toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Kolkata' }).replace(/\//g, '.')
+        const refNo = str(body.refNo, 60).trim() || autoRef(bankName, new Date())
 
         // Separate by docType tag
         const allImgs: any[] = images.map(toBlock)
@@ -1153,14 +1136,14 @@ export async function POST(req: NextRequest) {
 
         // ── UPLOADED-FILE INVENTORY — the only hard ground truth for "what was produced" ──
         // The frontend sends a name + docType tag per page (multi-page PDFs arrive as name_p1,
-        // name_p2 ...). Until now the route threw the names away and the Part III writer had to
+        // name_p2 ...). Until now the route threw the names away and the Section 2 writer had to
         // infer the document list from prose, which is exactly how documents got invented and
         // real ones got dropped. The inventory is now stated explicitly to every writer.
         const docInventory = (() => {
             const m = new Map<string, { pages: number; tags: Set<string> }>()
             // docList = every file the user uploaded. Revenue and EC files are scanned in their own
             // requests and are NOT among this request's images, so without it they vanished from
-            // the inventory — and from Part III.
+            // the inventory — and from Section 2.
             const listed: any[] = docList.length > 0
                 ? docList.map((d: any) => ({ name: str(d?.name, 200), docType: str(d?.docType, 60), n: Math.max(1, Number(d?.pages) || 1) }))
                 : images.map((img: any) => ({ name: img.name, docType: img.docType, n: 1 }))
@@ -1256,7 +1239,7 @@ export async function POST(req: NextRequest) {
         const s1Imgs = revImgs.length > 0
             ? images.filter((img: any) => img.docType !== 'revenue').map((img: any) => ({ type: 'image', source: { type: 'base64', media_type: img.mediaType, data: img.data } }))
             : allImgs
-        // The per-document sweep is what Parts III and IV depend on, so it stays — but it is written
+        // The per-document sweep is what sections 2 and 4 depend on, so it stays — but it is written
         // as COMPACT pipe-delimited lines, not prose blocks. Prose blocks over 14 files pushed this
         // call to ~10k generated tokens and it became the long pole that overran the 300s ceiling.
         // Same completeness, a fraction of the tokens.
@@ -1324,7 +1307,7 @@ export async function POST(req: NextRequest) {
             'Releases with no matching mortgage in the EC period: ' + (lc.unmatched.length === 0 ? 'NONE' : lc.unmatched.map(x => x.lender + ' Deed No.' + x.release_deed_no + ' dated ' + x.release_date).join(' | ')),
             'RULE: Released = NEVER flag as active. A party that is not listed above as a lender is NOT a mortgagee — a sale to a developer, company or housing society is a title transfer, not a charge.', '==='].join('\n')
 
-        // Compact EC line for the Part IV cross-verification sentence ONLY. Deliberately
+        // Compact EC line for the Section 4 cross-verification sentence ONLY. Deliberately
         // omits the deed-by-deed Active/Released rows — those are exactly what the chain-writer
         // was copying into chain paragraphs. It gets just App No + period + overall status.
         const ecCrossVerifyLine = 'EC for cross-verification only — E-Application No.: ' +
@@ -1334,7 +1317,7 @@ export async function POST(req: NextRequest) {
             '. Use this ONLY to write the single closing sentence; do NOT create chain paragraphs from it.'
 
         let revGT = ''
-        // The Nondh numbers the Revenue Record reader actually read — the only ones Part IV may cite.
+        // The Nondh numbers the Revenue Record reader actually read — the only ones Section 4 may cite.
         const validNondh = new Set<string>()
         if (revData) {
             // Support both old field names and new compact field names
@@ -1482,7 +1465,7 @@ export async function POST(req: NextRequest) {
             revenueProvidedFlag = 'REVENUE_RECORD_PROVIDED: NOT_FOUND — a complete scan of all uploaded documents was performed automatically but no recognizable Revenue Record (7/12 / Property Card / Mutation Register / FERFAR) was identified. Do NOT claim Revenue Record was examined. State plainly: Revenue Record (7/12 / Mutation extract) was not found in the documents produced for examination; independent verification of the Revenue Record is recommended before disbursement.'
         }
         // SPEED: 5k chars of analysis is enough for the report writers (they also have FORM +
-        // GT + facts). Trimming from 8k trims input tokens across the parallel Part III-VII
+        // GT + facts). Trimming from 8k trims input tokens across the parallel Section 2-VII
         // writers without losing anything they need.
         // SUBJECT-PROPERTY IDENTITY — the filter EVERY section is written through. A scheme has many
         // units and the revenue records / EC carry entries for all of them; only the land under the
@@ -1536,7 +1519,7 @@ export async function POST(req: NextRequest) {
             console.log('STEP3 ' + label + ' err:', e?.message || e)
             return { content: [{ type: 'text', text: '<p style="color:#b91c1c;"><em>' + label + ' could not be generated (' + (e?.message ? String(e.message).substring(0, 150) : 'unknown error') + '). Please retry — other sections of this report are unaffected.</em></p>' }] }
         })
-        // PART IV (the chain) is AI-written — and it MUST be. The firm's house format is a
+        // Section 4 (the chain) is AI-written — and it MUST be. The firm's house format is a
         // single chronological PROPERTY history that interleaves mutation entries with NA/Collector
         // orders, NOCs, Development Permission, construction, the project mortgage and finally the
         // Builder→Purchaser document. Those non-mutation events live in the deeds/facts, not in the
@@ -1569,15 +1552,15 @@ export async function POST(req: NextRequest) {
         ].join('\n')
 
         const TS3 = Date.now()
-        const [r3a, r3b, r3c2, r3d1, r3d2] = await Promise.all([
+        const [r3a, r3b, r3c2, r3d2, r3q] = await Promise.all([
             // Token budgets sized to what each section now has to WRITE. They were left at their old
             // values when the sections grew, and every one of them was truncating mid-output — which
-            // is what dropped documents from Part III and detail from Parts IV-VI.
-            safeStep3('Part III — documents', ask({ model: M.write, effort: 'low', max_tokens: 5000, shared: CASE_FILE, system: USE_CASE_FILE + S3A, messages: [{ role: 'user', content: ctx }] })),
-            safeStep3('Part IV — chain', ask({ model: M.write, max_tokens: 8000, shared: CASE_FILE, system: USE_CASE_FILE + S3B, messages: [{ role: 'user', content: ctxS3B }] })),
+            // is what dropped documents from Section 2 and detail from the later ones.
+            safeStep3('Section 2 — documents', ask({ model: M.write, effort: 'low', max_tokens: 5000, shared: CASE_FILE, system: USE_CASE_FILE + S3A, messages: [{ role: 'user', content: ctx }] })),
+            safeStep3('Section 4 — chain', ask({ model: M.write, max_tokens: 8000, shared: CASE_FILE, system: USE_CASE_FILE + S3B, messages: [{ role: 'user', content: ctxS3B }] })),
             safeStep3('Alerts', ask({ model: M.write, effort: 'low', max_tokens: 8000, shared: CASE_FILE, system: USE_CASE_FILE + S3C2, messages: [{ role: 'user', content: ctx + '\n\n=== EC DATA (source for encumbrance-related alerts) ===\n' + ecTbl + '\n' + lcSection }] })),
-            safeStep3('Part V — legal opinion', ask({ model: M.write, effort: 'low', max_tokens: 4500, shared: CASE_FILE, system: USE_CASE_FILE + S3D1, messages: [{ role: 'user', content: ctx + '\n\nVERDICT: ' + verdictLabel }] })),
-            safeStep3('Parts VI-VII', ask({ model: M.write, effort: 'low', max_tokens: 5000, shared: CASE_FILE, system: USE_CASE_FILE + S3D2, messages: [{ role: 'user', content: ctx + '\n\nVERDICT: ' + verdictLabel }] }))
+            safeStep3('Document lists', ask({ model: M.write, effort: 'low', max_tokens: 5000, shared: CASE_FILE, system: USE_CASE_FILE + S3D2(format), messages: [{ role: 'user', content: ctx + '\n\nVERDICT: ' + verdictLabel }] })),
+            safeStep3('Bank questions', ask({ model: M.write, effort: 'low', max_tokens: 6000, shared: CASE_FILE, system: USE_CASE_FILE + S3Q(format), messages: [{ role: 'user', content: ctx + '\n\nVERDICT: ' + verdictLabel + '\nMORTGAGOR: ' + (meta.mortgagor || 'as per the case file') }] }))
         ])
 
         console.log('TIMING phase C (5 report writers, parallel): ' + secs(TS3) + ' | TOTAL pipeline: ' + secs(T0))
@@ -1596,7 +1579,7 @@ export async function POST(req: NextRequest) {
         // "were entered") is enforced in code across the whole report, so no AI section can drift.
         const p1 = dropPlaceholderDocs(normTerms(safeHtml(stripFences(T(r3a, 'r3a')))))
         const chainChecked = flagUnknownNondh(normTerms(safeHtml(stripFences(T(r3b, 'r3b')))), validNondh)
-        if (chainChecked.flagged.length) console.log('PART IV: Mutation Entry No(s). not read from the Revenue Record, flagged for verification: ' + chainChecked.flagged.join(', '))
+        if (chainChecked.flagged.length) console.log('SECTION 4: Mutation Entry No(s). not read from the Revenue Record, flagged for verification: ' + chainChecked.flagged.join(', '))
         const part3 = chainChecked.html
         // p3 is the alerts: never printed, saved as summary.alerts for the report page. The EC heading and table are emitted deterministically
         // as ecBlock, and the Regulatory-Compliance and Summary-of-Title-Chain sub-sections were
@@ -1607,154 +1590,38 @@ export async function POST(req: NextRequest) {
             .replace(/<table class="ec-tbl">[\s\S]*?<\/table>/gi, '')
             .replace(/<div class="sph">\s*Details of Encumbrance Certificate[^<]*<\/div>/gi, '')
             .replace(/<div class="sph">\s*(?:Regulatory and Statutory Compliance|Summary of Title Chain)\s*<\/div>/gi, '')
-        const p4 = normTerms(safeHtml(stripFences(T(r3d1, 'r3d1'))) + safeHtml(stripFences(T(r3d2, 'r3d2'))))
+        // The system prints every heading, so one a writer adds anyway is dropped.
+        const noHead = (h: string) => h.replace(/<hr\s*\/?>|<div class="ph">[\s\S]*?<\/div>/gi, '').trim()
+        const lists = parseLists(normTerms(safeHtml(stripFences(T(r3d2, 'r3d2')))))
+        // The answers are plain text: they are escaped when the report is built.
+        const answersRaw = parseJSON(T(r3q, 'bank questions'))
+        const answers: Record<string, unknown> = {}
+        for (const [k, v] of Object.entries(answersRaw || {})) answers[k] = normTerms(str(v, 1800))
 
-        // §5 / §17.11 — "paiki" becomes "out of" in the property description, and only there.
-        // Enforced in code so it cannot drift, exactly like normTerms.
-        const finalPropDesc = esc(paikiOut(normTerms(meta.propertyDescription || ('As per documents submitted — ' + propertyAddress))))
-        const finalBounds = esc(normTerms(meta.propertyBoundaries || ''))
-
-        // ── PART I — BORROWER, MORTGAGOR AND CURRENT OWNERSHIP (built deterministically) ──
-        // §12 puts A. Borrower Details / B. Mortgagor Details / C. Current Ownership first.
-        // Form values win over the model's extraction for names (the form is what the advocate
-        // typed); addresses only exist in the documents, so they come from the META block.
-        const NP = 'NOT PROVIDED FOR VERIFICATION'
-        const borrower = meta.applicant || applicantName || NP
-        const coBorrower = meta.coApplicant || coApplicant || 'Not Applicable'
-        const isNoCo = /^not applicable$/i.test(String(coBorrower).trim())
-        const mortgagor = meta.mortgagor || meta.currentOwner || currentOwner || borrower
-        const row = (l: string, v: string) => '<tr><td>' + l + '</td><td>:</td><td>' + (esc(String(v || '').trim()) || NP) + '</td></tr>'
-        const part1 =
-            '<hr><div class="ph">PART I — BORROWER, MORTGAGOR AND CURRENT OWNERSHIP</div>' +
-            '<div class="sph">A. Borrower Details</div>' +
-            '<table class="mt">' +
-            row('Name of Borrower', borrower) +
-            row('Address of Borrower', meta.applicantAddress) +
-            row('Name of Co-Borrower', coBorrower) +
-            (isNoCo ? '' : row('Address of Co-Borrower', meta.coApplicantAddress)) +
-            row('Constitution of Borrower', meta.constitution) +
-            '</table>' +
-            '<div class="sph">B. Mortgagor Details</div>' +
-            '<table class="mt">' +
-            row('Name of Mortgagor', mortgagor) +
-            row('Address of Mortgagor', meta.mortgagorAddress) +
-            '</table>' +
-            '<div class="sph">C. Current Ownership</div>' +
-            '<table class="mt">' +
-            row('Present Owner of the Property', meta.currentOwner || currentOwner) +
-            row('Mode of Acquisition', meta.modeOfAcquisition) +
-            row('Registration Details', meta.registrationDetails) +
-            '</table>'
-
-        // ── PART II — PROPERTY DESCRIPTION ALONG WITH BOUNDARIES (deterministic) ──
-        let boundsRows = ''
-        if (finalBounds) {
-            const eMatch = finalBounds.match(/East[^:]*:\s*([^|]+)/i)
-            const wMatch = finalBounds.match(/West[^:]*:\s*([^|]+)/i)
-            const nMatch = finalBounds.match(/North[^:]*:\s*([^|]+)/i)
-            const sMatch = finalBounds.match(/South[^:]*:\s*([^|]+)/i)
-            boundsRows =
-                '<tr><td>East (Purva)</td><td>:</td><td>' + (eMatch ? eMatch[1].trim() : (esc(boundaryEast) || 'As per documents')) + '</td></tr>' +
-                '<tr><td>West (Pashchim)</td><td>:</td><td>' + (wMatch ? wMatch[1].trim() : (esc(boundaryWest) || 'As per documents')) + '</td></tr>' +
-                '<tr><td>North (Uttar)</td><td>:</td><td>' + (nMatch ? nMatch[1].trim() : (esc(boundaryNorth) || 'As per documents')) + '</td></tr>' +
-                '<tr><td>South (Dakshin)</td><td>:</td><td>' + (sMatch ? sMatch[1].trim() : (esc(boundarySouth) || 'As per documents')) + '</td></tr>'
-        } else {
-            boundsRows =
-                '<tr><td>East (Purva)</td><td>:</td><td>' + (esc(boundaryEast) || 'As per documents') + '</td></tr>' +
-                '<tr><td>West (Pashchim)</td><td>:</td><td>' + (esc(boundaryWest) || 'As per documents') + '</td></tr>' +
-                '<tr><td>North (Uttar)</td><td>:</td><td>' + (esc(boundaryNorth) || 'As per documents') + '</td></tr>' +
-                '<tr><td>South (Dakshin)</td><td>:</td><td>' + (esc(boundarySouth) || 'As per documents') + '</td></tr>'
-        }
-        // ── PART IV SUB-SECTION — EC, built in CODE ──
-        // The EC table and lifecycle table were computed deterministically and then merely handed to
-        // the model as reference text, with no instruction to output them — so whether any EC data
-        // reached the report at all depended on the model choosing to echo it. It is now emitted
-        // directly. As long as rows were extracted, the EC data cannot go missing from the report.
-        const nTx = ecRows.length + ' registered transaction' + (ecRows.length === 1 ? ' was' : 's were') + ' found on row-by-row examination'
-        const ecHead = !ecRead
-            ? (ecState === 'not-ec' ? 'Encumbrance Certificate — NOT PROVIDED FOR VERIFICATION. The document submitted as the Encumbrance Certificate is not an Encumbrance Certificate.'
-                : ecState === 'error' ? 'Encumbrance Certificate — verification could not be completed due to a technical error while reading the document. Please generate the report again or verify the EC manually before disbursement.'
-                    : 'Encumbrance Certificate — NOT PROVIDED FOR VERIFICATION.')
-            : ecMetas.length > 0
-                ? ecMetas.map(m => 'Encumbrance Certificate bearing E-Application No. ' + esc(m.ec_app_number) + ' dated ' + esc(m.ec_date || 'not stated') +
-                    ' for the search period ' + esc(m.ec_from || 'not stated') + ' to ' + esc(m.ec_to || 'not stated') +
-                    ', issued by the Inspector General of Registration, Revenue Department, Government of Gujarat.').join(' ') + ' ' + nTx + '.'
-                : nTx + ' of the Encumbrance Certificate produced. The E-Application number and search period were not legible in the copy produced.'
-        const ecBlock = '<div class="sph">Details of Encumbrance Certificate (EC)</div><p>' + ecHead + '</p>' +
-            (ecRows.length > 0 ? ecTbl + lcSection : '<table class="mt">' + encRows(enc) + '</table>')
-        console.log('EC BLOCK: rows=' + ecRows.length + ' certificates=' + ecMetas.length + ' state=' + ecState + ' status=' + lc.status)
+        // ── THE REPORT (lib/reportFormat.ts lays it out) ──
+        // The borrower is the person named on the form: often not the purchaser (a spouse borrows, the
+        // other buys and mortgages). The purchaser / mortgagor comes from the documents.
+        const borrowerIsPurchaser = !applicantName || applicantName.trim().toLowerCase() === meta.applicant.trim().toLowerCase()
+        const coBorrower = coApplicant.trim()
+        const bound = (k: string, typed: string) => (typed.trim() || normTerms(meta.propertyBoundaries || '').match(new RegExp(k + '[^:|]*:\\s*([^|]+)', 'i'))?.[1]?.trim() || '')
+        // Section 10 B is worked out in code from the EC rows and the charges found in other documents.
+        const charge = (a: { lender: string; deed_no: string; date: string }) => a.lender + ', Mortgage Deed No. ' + (a.deed_no || 'not stated') + ' dated ' + (a.date || 'not stated')
+        const encumbranceText = [
+            !ecRead && 'Not verified: no Encumbrance Certificate was read.',
+            ...lc.active.map(a => 'SUBSISTING: ' + charge(a) + '. No release deed found.'),
+            ...enc.unreleased.map(x => 'OUTSIDE THE ENCUMBRANCE CERTIFICATE: ' + x + '.'),
+            ...lc.released.map(a => 'Released: ' + charge(a) + ', vide Release Deed No. ' + (a.release_deed_no || 'not stated') + ' dated ' + (a.release_date || 'not stated') + '.'),
+            ...lc.unmatched.map(a => 'Release Deed No. ' + (a.release_deed_no || 'not stated') + ' dated ' + (a.release_date || 'not stated') + ' by ' + a.lender + ': its mortgage deed is not in the search period.'),
+            enc.clear && 'NIL. No subsisting charge or encumbrance is found.',
+        ].filter(Boolean).join('\n')
 
         // Areas of the subject unit, each with the document it comes from — never merged into one figure.
+        // Printed only when the description sends the reader to it, i.e. when the documents disagree.
         const areaRows = String(meta.areaTable || '').split(';;').map(x => x.split('|').map(c => c.trim())).filter(c => c.length >= 5 && c[0])
-        const areaBlock = areaRows.length === 0 ? '' :
-            '<p><strong>Area of the unit as stated in each document:</strong></p>' +
-            '<table class="ec-tbl"><tr><th>Source</th><th>Unit as written</th><th>Carpet area</th><th>Built-up / super built-up area</th><th>Undivided land share</th></tr>' +
+        const areaHtml = !areaRows.length || !/area table/i.test(meta.propertyDescription + part3) ? '' :
+            '<p><strong>Area table — area of the unit as stated in each document:</strong></p>' +
+            '<table class="area"><tr><th>Source</th><th>Unit as written</th><th>Carpet area</th><th>Built-up / super built-up area</th><th>Undivided land share</th></tr>' +
             areaRows.map(c => '<tr>' + [c[0], c[1], c[2], c[3], c.slice(4).join(' | ')].map(v => '<td>' + esc(normTerms(v)) + '</td>').join('') + '</tr>').join('') + '</table>'
-        const part2 =
-            '<hr><div class="ph">PART II — PROPERTY DESCRIPTION ALONG WITH BOUNDARIES</div>' +
-            '<div class="prop-para">' + finalPropDesc + '</div>' +
-            '<p><strong>Bounded as Under:</strong></p>' +
-            '<table class="mt">' + boundsRows + '</table>' + areaBlock
-
-        // FINAL REPORT FORMAT — seven Parts, in order:
-        //   PART I    — Borrower, Mortgagor and Current Ownership     (part1, deterministic)
-        //   PART II   — Property Description along with Boundaries    (part2, deterministic; area table from META)
-        //   PART III  — Documents produced, and nothing else         (p1 = S3A)
-        //   PART IV   — Chronological Title Chain and History         (part3 = S3B chain, then ecBlock = the EC
-        //               heading + row-by-row table + mortgage lifecycle table + EC / overall status, built in code)
-        //   PART V    — Legal Opinion                                 (p4 = S3D1)
-        //   PART VI   — Documents Required Pre-Disbursement           (p4 continues = S3D2)
-        //   PART VII  — Documents Required Post-Disbursement          (p4 continues = S3D2)
-        // There is no Final Recommendation. Its replacement, one fixed paragraph for private and one for
-        // public banks, is added after Part VII once the firm supplies the wording.
-        // The alerts (p3) travel behind ALERTS_HEAD through the final review only, so they are corrected
-        // with the report, and are then split off: they are shown on the report page, never printed.
-        // A purchase is a RESALE when an individual owner sells and a BUILDER PURCHASE when the builder sells,
-        // whatever case type was chosen on the form.
-        const purchaseType = /^(builder_purchase|resale)$/.test(caseType) ? (meta.sellerType === 'INDIVIDUAL' ? 'resale' : meta.sellerType === 'BUILDER' ? 'builder_purchase' : caseType) : caseType
-        const ALERTS_HEAD = '<div class="ph">ALERTS</div>'
-        let draft = part1 + part2 + p1 + part3 + ecBlock + p4 + ALERTS_HEAD + p3
-        // ── STEP 4: the final review ──
-        // Bounded in time: the whole request has 300 seconds, and a report is never lost to its own
-        // review. If there is no room left, or the review fails, the draft goes out unreviewed — and says so.
-        const review: { changes: { from: string; to: string; why: string; applied: boolean }[]; verify: string[]; note: string } = { changes: [], verify: [], note: '' }
-        const roomMs = 285000 - (Date.now() - T0)
-        if (roomMs < 45000) review.note = 'The automatic final review was skipped: the report took too long to generate.'
-        else try {
-            const TS4 = Date.now()
-            const rv = await Promise.race([
-                ask({ model: M.write, effort: 'low', max_tokens: 6000, shared: CASE_FILE, system: USE_CASE_FILE + REVIEW, messages: [{ role: 'user', content: 'DRAFT REPORT:\n' + draft }] }),
-                new Promise<null>(r => setTimeout(() => r(null), roomMs)),
-            ])
-            if (!rv) review.note = 'The automatic final review did not finish in time and was not applied.'
-            else {
-                const parsed = parseJSON(T(rv, 'final review'))
-                if (!parsed) review.note = 'The automatic final review returned an unreadable reply and was not applied.'
-                else {
-                    const done = applyReview(draft, parsed.edits)
-                    draft = normTerms(done.html); review.changes = done.changes
-                    review.verify = (Array.isArray(parsed.verify) ? parsed.verify : []).slice(0, 40).map((x: any) => str(x, 500)).filter(Boolean)
-                }
-            }
-            console.log('TIMING phase D (final review): ' + secs(TS4) + ' | corrections applied=' + review.changes.filter(c => c.applied).length + ' not found=' + review.changes.filter(c => !c.applied).length + ' to verify=' + review.verify.length)
-        } catch (e: any) { review.note = 'The automatic final review failed (' + str(e?.message || e, 150) + ') and was not applied.'; console.log('REVIEW err:', e?.message || e) }
-
-        // applyReview refuses any edit that changes a heading, so ALERTS_HEAD is always still there.
-        const [printed, alertsHtml] = draft.split(ALERTS_HEAD)
-        let reportBody = printed
-        const alerts = parseAlerts(alertsHtml)
-
-        // A report with a missing section, two overall statuses or drafting leftovers is marked as a draft
-        // on its first page, so it cannot go to a bank as a finished report.
-        const { blockers, warnings } = reportBlockers(reportBody)
-        // The writer always returns at least one alert, so none means the step failed — never show that as "no alerts".
-        if (!alerts.length) warnings.push('The alerts could not be generated. Generate the report again before relying on it.')
-        if (warnings.length) console.log('WARNINGS: ' + warnings.join(' | '))
-        if (blockers.length) {
-            console.log('BLOCKED: ' + blockers.join(' | '))
-            reportBody = '<div style="border:2px solid #b91c1c;color:#b91c1c;padding:12px 16px;margin:0 0 24px;font-family:Arial,sans-serif;font-size:13px;line-height:1.6;"><strong>DRAFT — NOT TO BE SENT TO THE BANK.</strong> Automatic checks found:<ul style="margin:6px 0 0 18px;">' + blockers.map(b => '<li>' + esc(b) + '</li>').join('') + '</ul>Generate the report again, or have it corrected and verified by an advocate.</div>' + reportBody
-        }
-        const html = buildReport(refNo, appId, today, bankName, loanMap[purchaseType] || loanType, reportBody)
 
         // ── THE FIVE CHECKS ──
         // Read from the analysis, then corrected by what the CODE knows for certain: no EC read or a
@@ -1770,6 +1637,104 @@ export async function POST(req: NextRequest) {
             if (c.key === 'REVENUE' && !revData) return { ...c, ok: false, reason: 'No revenue record (7/12 / mutation entries) was read.' }
             return { ...c, reason: str(c.reason, 500) }
         })
+        // ── THE CERTIFICATE ── fixed wording; only the names, the bank and the result vary.
+        const lenders: string[] = []
+        for (const l of [...lc.active.map(x => x.lender), ...enc.unreleased.map(x => x.split(/\s+[—–-]\s+/)[0])])
+            if (l && !lenders.some(x => sameLender(x, l))) lenders.push(l)
+        // Every check that failed is stated. A charge is named once, as "Charge of …".
+        const failed = checks.filter(c => c.ok === false && !(c.key === 'ENCUMBRANCE' && ecRead && lenders.length)).map(c =>
+            c.key === 'ENCUMBRANCE' && !ecRead ? 'verification of the Encumbrance Certificate, which was not produced or could not be read'
+                : c.key === 'REVENUE' && !revData ? 'verification of the Revenue Record, which was not produced or could not be read'
+                    : normTerms(c.reason) || c.label + ' not established')
+        const refused = verdict !== 'CLEAR' && verdict !== 'CLEAR SUBJECT TO'
+        // Who the property will pass to, in a purchase that is not registered yet.
+        const named = (x: string) => /^(not applicable|n\/?a|none|nil|not provided.*)?\.?$/i.test(x.trim()) ? '' : x.trim()
+        const owner = meta.currentOwner || currentOwner
+        const buyers = ['builder_purchase', 'resale', 'seller_bt'].includes(caseType) ? [meta.applicant, meta.coApplicant].map(named).flatMap(splitNames) : []
+        const same = (a: string[], b: string[]) => a.map(x => x.toLowerCase()).sort().join('|') === b.map(x => x.toLowerCase()).sort().join('|')
+        const purchaser = same(buyers, splitNames(owner)) ? '' : numbered(buyers)
+        const certificate = houseDates(format, certificateHtml({
+            purchaser,
+            owner, borrowers: [applicantName || meta.applicant, coBorrower].filter(Boolean), bankName: certificateBank(format, bankName), refused, charges: lenders,
+            conditions: failed.length || lenders.length || verdict === 'CLEAR' ? failed : parsedChecks.conditions.slice(0, 30).map(x => normTerms(str(x, 400))),
+        }))
+
+        const mortgagor = meta.mortgagor || meta.currentOwner || currentOwner || applicantName
+        const data: ReportData = {
+            format, loanType: (CASE_LABELS[caseType] || caseType).toUpperCase(), applicant: applicantName || meta.applicant, coApplicant: coBorrower, purchaser,
+            ec: { read: ecRead, clear: enc.clear, metas: ecMetas },
+            bankName, branch, date: today, refNo, barCode, appId,
+            borrower: {
+                name: (applicantName || meta.applicant) + (coBorrower ? '\n' + coBorrower + ' (Co-borrower)' : ''),
+                address: meta.borrowerAddress || (borrowerIsPurchaser ? meta.applicantAddress : ''), constitution: meta.constitution,
+            },
+            mortgagor: { name: mortgagor, address: meta.mortgagorAddress, constitution: meta.mortgagorConstitution },
+            presentOwner: owner,
+            // §5 / §17.11 — "paiki" becomes "out of" in the property description, and only there.
+            propertyDescription: paikiOut(normTerms(meta.propertyDescription || ('As per documents submitted — ' + propertyAddress))),
+            bounds: { East: bound('East', boundaryEast), West: bound('West', boundaryWest), North: bound('North', boundaryNorth), South: bound('South', boundarySouth) },
+            ecSearch: ecSearchText(ecState, ecMetas), encumbrance: encumbranceText,
+            answers, note: /^(none|nil|not applicable)\.?$/i.test(String(answers.NOTE ?? '').trim()) ? '' : String(answers.NOTE ?? ''),
+            documentsHtml: noHead(p1), areaHtml, chainHtml: noHead(part3), lists, certificateHtml: certificate,
+        }
+        const missed = unanswered(answers, format)
+        console.log('REPORT: EC rows=' + ecRows.length + ' state=' + ecState + ' status=' + lc.status + ' | questions unanswered=' + missed.length + ' | lists=' + FORMATS[format].lists.filter(([id]) => lists[id]).length + '/' + FORMATS[format].lists.length)
+        // The alerts (p3) travel behind ALERTS_HEAD through the final review only, so they are corrected
+        // with the report, and are then split off: they are shown on the report page, never printed.
+        const ALERTS_HEAD = '<div class="ph">ALERTS</div>'
+        let draft = buildBody(data) + ALERTS_HEAD + p3
+        // ── STEP 4: the final review ──
+        // Bounded in time: the whole request has 300 seconds, and a report is never lost to its own
+        // review. If there is no room left, or the review fails, the draft goes out unreviewed — and says so.
+        const review: { changes: { from: string; to: string; why: string; applied: boolean }[]; verify: string[]; note: string } = { changes: [], verify: [], note: '' }
+        const roomMs = 285000 - (Date.now() - T0)
+        if (roomMs < 45000) review.note = 'The automatic final review was skipped: the report took too long to generate.'
+        else try {
+            const TS4 = Date.now()
+            const rv = await Promise.race([
+                ask({ model: M.write, effort: 'low', max_tokens: 6000, shared: CASE_FILE, system: USE_CASE_FILE + REVIEW + (FORMATS[format].reviewNote ? '\n\n' + FORMATS[format].reviewNote : ''), messages: [{ role: 'user', content: 'DRAFT REPORT:\n' + draft }] }),
+                new Promise<null>(r => setTimeout(() => r(null), roomMs)),
+            ])
+            if (!rv) review.note = 'The automatic final review did not finish in time and was not applied.'
+            else {
+                const parsed = parseJSON(T(rv, 'final review'))
+                if (!parsed) review.note = 'The automatic final review returned an unreadable reply and was not applied.'
+                else {
+                    const done = applyReview(draft, parsed.edits)
+                    draft = houseDates(format, normTerms(done.html)); review.changes = done.changes
+                    review.verify = (Array.isArray(parsed.verify) ? parsed.verify : []).slice(0, 40).map((x: any) => str(x, 500)).filter(Boolean)
+                }
+            }
+            console.log('TIMING phase D (final review): ' + secs(TS4) + ' | corrections applied=' + review.changes.filter(c => c.applied).length + ' not found=' + review.changes.filter(c => !c.applied).length + ' to verify=' + review.verify.length)
+        } catch (e: any) { review.note = 'The automatic final review failed (' + str(e?.message || e, 150) + ') and was not applied.'; console.log('REVIEW err:', e?.message || e) }
+
+        // The certificate's wording is fixed: a correction that reached into it is undone and reported.
+        if (!draft.includes(certificate)) {
+            draft = draft.replace(new RegExp('(<div class="ph">' + FORMATS[format].certificate.source + '[\\s\\S]*?</tr><tr><td colspan="\\d">)[\\s\\S]*?(</td>)'), (_m, a, b) => a + certificate + b)
+            review.verify.unshift('The final review wanted to change the certificate. It was kept as it is: check its names and result.')
+        }
+
+        // applyReview refuses any edit that changes a heading, so ALERTS_HEAD is always still there.
+        const [printed, alertsHtml] = draft.split(ALERTS_HEAD)
+        let reportBody = printed
+        const alerts = parseAlerts(alertsHtml)
+
+        // A report with a missing section, two overall statuses or drafting leftovers is marked as a draft
+        // on its first page, so it cannot go to a bank as a finished report.
+        const { blockers, warnings } = reportBlockers(reportBody, FORMATS[format].heads)
+        // The writer always returns at least one alert, so none means the step failed — never show that as "no alerts".
+        if (!alerts.length) warnings.push('The alerts could not be generated. Generate the report again before relying on it.')
+        if (!answersRaw) blockers.push("The bank's questions could not be answered.")
+        else if (missed.length) warnings.push('Not answered, printed as "To be verified": question ' + missed.map(k => k.replace('_', ' ')).join(', ') + '.')
+        if (!isBankType(body.bankType)) warnings.push('The type of bank was not chosen, so the private-bank letterhead was used.')
+        if (!isFormatId(body.format)) warnings.push('The report format was not chosen, so the ' + FORMATS[format].label + ' was used.')
+        if (warnings.length) console.log('WARNINGS: ' + warnings.join(' | '))
+        if (blockers.length) {
+            console.log('BLOCKED: ' + blockers.join(' | '))
+            reportBody = '<div class="draft"><strong>DRAFT — NOT TO BE SENT TO THE BANK.</strong> Automatic checks found:<ul>' + blockers.map(b => '<li>' + esc(b) + '</li>').join('') + '</ul>Generate the report again, or have it corrected and verified by an advocate.</div>' + reportBody
+        }
+        const html = buildDocument(data, bankType, reportBody)
+
         const summary = {
             verdict, verdictLabel, checks,
             established: checks.filter(c => c.ok === true).length, total: checks.length,
@@ -1797,7 +1762,7 @@ export async function POST(req: NextRequest) {
         else try {
             const { data: runRow } = await sb.from('report_runs').select('report_id').eq('id', runId).maybeSingle()
             const reportId: string | null = runRow?.report_id || null
-            const form = { caseType, bankName, applicantName, coApplicant, currentOwner, propertyAddress, boundaryEast, boundaryWest, boundaryNorth, boundarySouth }
+            const form = { caseType, bankType, format, branch, barCode, appId, refNo, bankName, applicantName, coApplicant, currentOwner, propertyAddress, boundaryEast, boundaryWest, boundaryNorth, boundarySouth }
             const fields = {
                 case_type: caseType, applicant_name: meta.applicant || applicantName || 'Unknown', bank_name: bankName || 'Unknown',
                 property_address: meta.propertyDescription || propertyAddress || 'Unknown', verdict, report_html: html, summary, form,

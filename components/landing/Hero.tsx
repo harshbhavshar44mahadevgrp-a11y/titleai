@@ -217,8 +217,8 @@ export function Hero({ ready = true }: { ready?: boolean }) {
                             <dd className="mt-1.5 text-[13px] text-luxury-muted leading-relaxed">from upload to a draft you can check against the papers</dd>
                         </div>
                         <div className="pt-5 border-t border-luxury-beige">
-                            <dt className="font-serif text-4xl font-semibold text-luxury-text leading-none">7 parts</dt>
-                            <dd className="mt-1.5 text-[13px] text-luxury-muted leading-relaxed">in every report, always in the same order</dd>
+                            <dt className="font-serif text-4xl font-semibold text-luxury-text leading-none">Bank’s format</dt>
+                            <dd className="mt-1.5 text-[13px] text-luxury-muted leading-relaxed">the report follows the layout the bank asks for</dd>
                         </div>
                     </dl>
                     <span className="h-px w-10 bg-gradient-to-r from-luxury-gold to-transparent" />
