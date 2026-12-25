@@ -86,7 +86,7 @@ export function Header() {
                     </Link>
                     <Link href="/login?signup=1"
                         className="group px-5 py-2.5 bg-luxury-espresso text-luxury-bg text-[13px] font-semibold rounded-md inline-flex items-center gap-2 hover:bg-luxury-espresso-dark transition-colors">
-                        Start free report
+                        Get started
                         <ArrowUpRight className="w-3.5 h-3.5 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                     </Link>
                 </div>
@@ -117,7 +117,7 @@ export function Header() {
                                     <LogIn className="w-4 h-4 text-luxury-gold" /> Sign in
                                 </Link>
                                 <Link href="/login?signup=1" className="py-3.5 bg-luxury-espresso text-luxury-bg text-sm font-semibold rounded-md inline-flex items-center justify-center gap-2">
-                                    Start free report <ArrowUpRight className="w-4 h-4" />
+                                    Get started <ArrowUpRight className="w-4 h-4" />
                                 </Link>
                             </div>
                         </div>

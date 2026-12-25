@@ -54,10 +54,10 @@ export default function DashboardPage() {
   const byBank = rank(r => (r.bank_name || "").split(",")[0].trim()).slice(0, 4)
   const maxCase = Math.max(1, ...byCase.map(c => c.n))
 
-  const plan = account?.is_admin ? "Admin" : planName || "Free"
+  const plan = account?.is_admin ? "Admin" : planName || "No plan"
   const planLine = account?.is_admin ? "Unlimited reports"
     : account?.suspended ? "Account paused"
-      : (account?.remaining ?? 0) + " of " + (account?.allowance ?? 1) + " reports left"
+      : (account?.remaining ?? 0) + " of " + (account?.allowance ?? 0) + " reports left"
 
   return (
     <AppShell title="Overview" subtitle={now.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}>

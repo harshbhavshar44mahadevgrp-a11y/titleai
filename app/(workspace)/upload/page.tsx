@@ -307,7 +307,7 @@ export default function UploadPage() {
                             <div className="mt-4 flex items-center justify-between gap-3 text-[12px] leading-4 text-ink-3">
                                 <span className="truncate" title={account.email}>{account.email}</span>
                                 <span className={`tag flex-none ${account.is_admin ? 'tag-ok' : needsPlan ? 'tag-stop' : ''}`}>
-                                    {account.is_admin ? 'Admin · unlimited' : editId ? 'Revision · free' : needsPlan ? 'No reports left' : (account.remaining ?? 1) + ((account.remaining ?? 1) === 1 ? ' report left' : ' reports left')}
+                                    {account.is_admin ? 'Admin · unlimited' : editId ? 'Revision · free' : needsPlan ? 'No reports left' : (account.remaining ?? 0) + ((account.remaining ?? 0) === 1 ? ' report left' : ' reports left')}
                                 </span>
                             </div>
                         )}

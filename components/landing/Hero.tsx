@@ -161,7 +161,7 @@ export function Hero({ ready = true }: { ready?: boolean }) {
                 <motion.div variants={fadeUp} className="mt-9 flex flex-col sm:flex-row items-center justify-center gap-3">
                     <Link href="/login?signup=1"
                         className="group w-full sm:w-auto px-7 py-3.5 bg-luxury-espresso text-luxury-bg text-sm font-semibold rounded-md inline-flex items-center justify-center gap-2 hover:bg-luxury-espresso-dark transition-colors active:scale-[0.98]">
-                        Start with one free report
+                        Get started
                         <ArrowUpRight className="w-4 h-4 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                     </Link>
                     <a href="#how"
@@ -253,8 +253,8 @@ export function Hero({ ready = true }: { ready?: boolean }) {
                     <span className="h-px w-10 bg-gradient-to-l from-luxury-gold to-transparent" />
                     <ul className="divide-y divide-luxury-beige">
                         {[
-                            { k: 'First report', v: 'Free', note: 'with every new account' },
-                            { k: 'After that', v: 'from ₹' + from.toLocaleString('en-IN'), note: 'per report · no subscription' },
+                            { k: 'Payment', v: 'Prepaid', note: 'buy a pack, use it when you need it' },
+                            { k: 'Price', v: 'from ₹' + from.toLocaleString('en-IN'), note: 'per report · no subscription' },
                         ].map(item => (
                             <li key={item.k} className="py-3 first:pt-0 last:pb-0">
                                 <div className="font-mono text-[11px] uppercase tracking-[0.2em] text-luxury-gold">{item.k}</div>

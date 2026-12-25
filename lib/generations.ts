@@ -103,6 +103,15 @@ export const generations = {
         jobs = jobs.filter(x => x.id !== id)
         emit(); pump()
     },
+    // Before signing out: reports still generating would be lost, so ask once, here. Returns false
+    // when the user stays. After a yes the tab's own warning is switched off, so it does not ask again.
+    confirmLeave(): boolean {
+        if (active() > 0 && !window.confirm('A report is still generating and will be lost if you sign out. Sign out anyway?')) return false
+        window.removeEventListener('beforeunload', warn)
+        return true
+    },
+    // Sign-out did not happen: warn again while reports are generating.
+    stay() { syncUnloadWarning() },
     // The user has looked at the queue: finished jobs no longer hold the menu row open.
     markSeen() {
         if (!jobs.some(j => !j.seen && (j.status === 'done' || j.status === 'error'))) return

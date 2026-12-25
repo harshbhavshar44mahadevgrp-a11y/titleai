@@ -48,7 +48,7 @@ export function useCached<T>(key: string, load: () => Promise<T>): T | undefined
 }
 
 export interface Account {
-    signedIn?: boolean; email?: string; is_admin?: boolean; reports_used?: number; can_start?: boolean; free_limit?: number
+    signedIn?: boolean; email?: string; is_admin?: boolean; reports_used?: number; can_start?: boolean
     allowance?: number; remaining?: number; plan_name?: string | null; suspended?: boolean
 }
 export interface ReportRow {

@@ -1,14 +1,13 @@
 ﻿"use client"
 import { useState, useEffect } from 'react'
-import { useRouter } from 'next/navigation'
 import { LogOut, Check } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { sessionUser } from '@/lib/account'
+import { signOut } from '@/lib/signOut'
 import AppShell from '@/components/AppShell'
 import { fmtDate } from '@/lib/labels'
 
 export default function ProfilePage() {
-    const router = useRouter()
     const [email, setEmail] = useState('')
     const [name, setName] = useState('')
     const [memberSince, setMemberSince] = useState('')
@@ -39,7 +38,6 @@ export default function ProfilePage() {
         setPhone(phoneDraft.trim()); setSaved(true)
         setTimeout(() => setSaved(false), 2500)
     }
-    const signOut = async () => { await supabase.auth.signOut(); router.replace('/login') }
 
     const initial = (name || email || '·').charAt(0).toUpperCase()
     const rows: [string, string][] = [['Email', email || '–'], ['Signs in with', 'Google'], ['Member since', memberSince || '–'], ['Last sign-in', lastSignIn || '–']]

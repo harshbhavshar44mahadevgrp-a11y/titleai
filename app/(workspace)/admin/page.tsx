@@ -311,7 +311,7 @@ function Manage({ c, data, act, onClose }: { c: Customer; data: Data; act: (a: s
                 {/* who */}
                 <div className="sticky top-0 z-10 bg-luxury-espresso-dark px-7 py-6 text-luxury-bg">
                     <button onClick={onClose} aria-label="Close" className="absolute right-5 top-5 rounded-full p-2 text-luxury-beige/70 transition-colors hover:bg-white/10 hover:text-white"><X size={18} /></button>
-                    <div className={EYEBROW + ' text-luxury-gold-bright'}><span className="h-px w-8 bg-luxury-gold-bright/60" />{c.is_admin ? 'Admin' : c.plan_name || 'Free'} · {c.suspended ? 'paused' : 'active'}</div>
+                    <div className={EYEBROW + ' text-luxury-gold-bright'}><span className="h-px w-8 bg-luxury-gold-bright/60" />{c.is_admin ? 'Admin' : c.plan_name || 'No plan'} · {c.suspended ? 'paused' : 'active'}</div>
                     <div className="mt-2 truncate pr-10 font-serif text-[30px] font-semibold leading-tight">{c.email}</div>
                     <div className="mt-1 font-mono text-[11px] text-luxury-beige/60">joined {fmtDate(c.created_at)}{c.last_sign_in_at ? ' · last sign-in ' + fmtDate(c.last_sign_in_at) : ''}</div>
                     <dl className="mt-5 grid grid-cols-4 gap-3 border-t border-white/15 pt-4">
@@ -326,7 +326,7 @@ function Manage({ c, data, act, onClose }: { c: Customer; data: Data; act: (a: s
                     <Block n="01" title="Plan" note="Upgrade or downgrade. The plan sets the rate shown to the customer.">
                         <div className="flex flex-wrap gap-2">
                             <select className="field !w-auto min-w-[220px] flex-1 cursor-pointer" value={plan} onChange={e => setPlan(e.target.value)}>
-                                <option value="">No plan (free)</option>
+                                <option value="">No plan</option>
                                 {data.tiers.map(t => <option key={t.name} value={t.name}>{t.name} — {inr(t.price)} per report</option>)}
                             </select>
                             <Btn busy={busy} k="plan" disabled={plan === (c.plan_name || '')} onClick={() => run('plan', 'set_plan', { plan_name: plan || null }, 'Plan updated')}>Save plan</Btn>
@@ -449,7 +449,7 @@ function Reports({ data }: { data: Data }) {
                 { label: 'Reports', value: String(data.reports.length) },
                 { label: 'AI cost, total', value: inr(total) },
                 { label: 'Per report', value: costed.length ? inr(total / costed.length, 2) : '–' },
-                { label: 'Exchange rate', value: '₹' + data.usd_inr, note: 'per US dollar (NEXT_PUBLIC_USD_INR)' },
+                { label: 'Exchange rate', value: '₹' + data.usd_inr, note: 'per US dollar' },
             ]} />
             <Panel eyebrow="Every report" title={<>AI cost, <em className="font-medium text-seal">report by report</em></>}>
                 <div className="overflow-x-auto">

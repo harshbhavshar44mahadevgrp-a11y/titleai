@@ -13,10 +13,10 @@ export default function Pricing() {
     const tiers = useTiers()
     return (
         <div className="rounded-2xl border border-luxury-beige bg-white shadow-luxury overflow-hidden">
-            {/* the free report */}
+            {/* how it works */}
             <div className="flex flex-col gap-1 border-b border-luxury-beige bg-luxury-secondary/60 px-7 md:px-10 py-5 md:flex-row md:items-center md:justify-between">
-                <div className="font-serif text-2xl font-semibold text-luxury-text whitespace-nowrap">Your first report is <em className="text-luxury-gold">free</em></div>
-                <div className="text-[13px] text-luxury-muted">Every new account includes one complete report, no payment needed</div>
+                <div className="font-serif text-2xl font-semibold text-luxury-text whitespace-nowrap">Reports are <em className="text-luxury-gold">prepaid</em></div>
+                <div className="text-[13px] text-luxury-muted">Buy a pack, and use its reports when you need them</div>
             </div>
 
             {/* the rate card */}

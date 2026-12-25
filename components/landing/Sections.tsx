@@ -99,7 +99,7 @@ function CountUp({ to, prefix, suffix }: { to: number; prefix: string; suffix: s
 
 export function Numbers() {
     const from = Math.min(...useTiers().map(t => t.price))
-    const stats = [...STATS, { to: from, prefix: '₹', suffix: '', label: 'Per report, after one free', description: 'No subscription. The price falls as your volume rises' }]
+    const stats = [...STATS, { to: from, prefix: '₹', suffix: '', label: 'Per report, from', description: 'No subscription. The price falls as your volume rises' }]
     return (
         <section id="numbers" className="py-24 md:py-32 px-6 md:px-12 bg-luxury-bg">
             <div className="max-w-7xl mx-auto">
@@ -264,7 +264,7 @@ const FAQ = [
 
 export function Faq() {
     const from = Math.min(...useTiers().map(t => t.price))
-    const faq = [...FAQ, { q: 'What does it cost?', a: 'Your first report is free. After that you buy a prepaid pack of reports, from ₹' + from.toLocaleString('en-IN') + ' per report, and the price falls with volume.' }]
+    const faq = [...FAQ, { q: 'What does it cost?', a: 'You buy a prepaid pack of reports, from ₹' + from.toLocaleString('en-IN') + ' per report, and the price falls with volume.' }]
     return (
         <section id="faq" className="py-24 md:py-32 px-6 md:px-12 bg-luxury-secondary border-y border-luxury-beige">
             <div className="max-w-7xl mx-auto grid lg:grid-cols-12 gap-12 lg:gap-16">

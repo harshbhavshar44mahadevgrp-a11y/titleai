@@ -12,9 +12,9 @@ import { SectionHeading } from '@/components/landing/SectionHeading'
 import Pricing from '@/components/Pricing'
 
 const ASSURANCES = [
-    { icon: CheckCircle2, text: 'Your first report is free, with every new account.' },
+    { icon: CheckCircle2, text: 'Prepaid reports, added to your account by our team.' },
     { icon: Repeat, text: 'No subscription and no lock-in. Pay per report.' },
-    { icon: MessageCircle, text: 'Plans are activated by our team on WhatsApp.' },
+    { icon: MessageCircle, text: 'Message us on WhatsApp to buy a pack or ask a question.' },
 ]
 
 export default function Home() {
@@ -39,7 +39,7 @@ export default function Home() {
                                 <div className="lg:sticky lg:top-28">
                                     <SectionHeading eyebrow="Plans • Pay per report"
                                         title={<>The more you run, <em className="font-medium text-luxury-gold">the less each one costs</em></>}
-                                        description="Start with a free report, then choose the volume that fits your practice." />
+                                        description="Choose the volume that fits your practice." />
                                     <ul className="mt-10 border-t border-luxury-beige">
                                         {ASSURANCES.map(({ icon: Icon, text }) => (
                                             <li key={text} className="flex items-center gap-4 py-4 border-b border-luxury-beige text-[15px] text-luxury-text">

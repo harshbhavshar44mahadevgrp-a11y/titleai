@@ -4,7 +4,7 @@ import Pricing from '@/components/Pricing'
 
 export const metadata = { title: 'Plans — TitleMatrix' }
 
-// Public pricing page (also where the upload page sends a user whose free report is used).
+// Public pricing page (also where the upload page sends a user with no reports left).
 export default function PlansPage() {
     return (
         <div className="min-h-screen bg-paper text-ink">
@@ -16,7 +16,7 @@ export default function PlansPage() {
                 <div className="rise max-w-[48rem]">
                     <div className="eyebrow mb-5">Plans • Pay per report</div>
                     <h1 className="display text-[44px] md:text-[60px]">Pay per report. <em className="font-medium text-seal">The more you run, the less each one costs</em></h1>
-                    <p className="mt-5 text-[17px] leading-7 text-ink-2">No subscription and no lock-in. Start with a free report, then choose the volume that fits your practice</p>
+                    <p className="mt-5 text-[17px] leading-7 text-ink-2">No subscription and no lock-in. Choose the volume that fits your practice</p>
                 </div>
                 <div className="rise-2 mt-12 max-w-4xl"><Pricing /></div>
             </main>

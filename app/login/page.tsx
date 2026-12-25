@@ -39,10 +39,10 @@ function Login() {
 
             <div className="flex flex-1 items-center justify-center px-6 pb-24">
                 <div className="rise w-full max-w-[460px] card px-8 py-10 md:px-10">
-                    <div className="eyebrow mb-5">{isSignup ? 'One free report' : 'Welcome back'}</div>
+                    <div className="eyebrow mb-5">{isSignup ? 'Get started' : 'Welcome back'}</div>
                     <h1 className="display text-[44px]">{isSignup ? 'Create your account' : 'Sign in'}</h1>
                     <p className="mt-3 text-[15px] leading-[22px] text-ink-2">
-                        {isSignup ? 'Use your Google account. Your first title report is free.' : 'Use the Google account you signed up with.'}
+                        {isSignup ? 'Use your Google account. Reports are prepaid: our team adds them to your account.' : 'Use the Google account you signed up with.'}
                     </p>
 
                     <button onClick={signIn} disabled={busy} className="btn btn-secondary btn-lg mt-8 w-full !bg-white">
@@ -60,7 +60,7 @@ function Login() {
                     <p className="mt-8 border-t border-line pt-6 text-[13px] leading-5 text-ink-3">
                         {isSignup
                             ? <>Already have an account? <Link href="/login" className="text-ink-2 underline underline-offset-4 decoration-line-strong hover:text-ink">Sign in</Link></>
-                            : <>New here? Continuing with Google creates your account, with one free title report. <Link href="/plans" className="text-ink-2 underline underline-offset-4 decoration-line-strong hover:text-ink">See plans</Link></>}
+                            : <>New here? Continuing with Google creates your account. Reports are prepaid. <Link href="/plans" className="text-ink-2 underline underline-offset-4 decoration-line-strong hover:text-ink">See plans</Link></>}
                     </p>
                 </div>
             </div>

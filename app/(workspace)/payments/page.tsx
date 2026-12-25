@@ -33,10 +33,10 @@ export default function BillingPage() {
     const costs = useMyCosts()
 
     const isAdmin = !!account?.is_admin
-    const plan = isAdmin ? 'Admin' : planName || 'Free'
+    const plan = isAdmin ? 'Admin' : planName || 'No plan'
     const status = isAdmin ? 'Unlimited reports'
         : account?.suspended ? 'Account paused'
-            : (account?.remaining ?? 0) + ' of ' + (account?.allowance ?? 1) + ' reports left'
+            : (account?.remaining ?? 0) + ' of ' + (account?.allowance ?? 0) + ' reports left'
 
     const ready = reports !== undefined && costs !== undefined
     const rows = (reports || []).map(r => ({ r, c: costs?.[r.id] }))

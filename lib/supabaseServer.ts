@@ -16,7 +16,7 @@ export async function serverSupabase() {
     })
 }
 
-export interface Quota { is_admin: boolean; reports_used: number; runs_started: number; free_limit: number; can_start: boolean; allowance?: number; remaining?: number; plan_name?: string | null; suspended?: boolean }
+export interface Quota { is_admin: boolean; reports_used: number; runs_started: number; can_start: boolean; allowance?: number; remaining?: number; plan_name?: string | null; suspended?: boolean }
 
 // The database raises plain-text codes from the quota functions (see supabase/migrations).
 // PGRST202 / 42883 = the function does not exist: the migration has not been run yet.

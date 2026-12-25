@@ -82,7 +82,7 @@ function CaseModal({ c, onClose }: { c: CaseType | null; onClose: () => void }) 
                         <div className="mt-8 flex flex-col sm:flex-row items-center justify-between gap-4 pt-6 border-t border-luxury-beige">
                             <div className="font-mono text-[11px] text-luxury-gold-deep">IN THE BANK’S OWN FORMAT</div>
                             <Link href="/login?signup=1" className="group px-6 py-3 bg-luxury-espresso hover:bg-luxury-espresso-dark text-luxury-bg text-sm font-semibold rounded-md inline-flex items-center gap-2 transition-colors">
-                                Start with one free report <ArrowUpRight className="w-4 h-4" />
+                                Get started <ArrowUpRight className="w-4 h-4" />
                             </Link>
                         </div>
                     </motion.div>
@@ -109,7 +109,7 @@ export function CaseTypes() {
                             <div className="flex-1 min-w-0">
                                 <span className="block font-mono text-[11px] uppercase tracking-[0.2em] text-luxury-gold-deep transition-colors duration-300 group-hover:text-luxury-gold-bright">Your first file</span>
                                 <h3 className="mt-2 font-serif text-[1.75rem] leading-tight font-semibold italic text-luxury-gold transition-colors duration-300 group-hover:text-luxury-bg">Try it on a real file</h3>
-                                <p className="mt-3 text-sm text-luxury-muted leading-relaxed max-w-md transition-colors duration-300 group-hover:text-luxury-beige/80">Your first report is free. Sign in with Google and upload the documents.</p>
+                                <p className="mt-3 text-sm text-luxury-muted leading-relaxed max-w-md transition-colors duration-300 group-hover:text-luxury-beige/80">Create your account with Google, choose a pack and upload the documents.</p>
                             </div>
                             <span className={ARROW}><ArrowUpRight className="w-4 h-4" /></span>
                         </div>

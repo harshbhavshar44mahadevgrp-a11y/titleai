@@ -1,9 +1,9 @@
 "use client"
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname } from 'next/navigation'
 import { FilePlus2, FileText, LayoutDashboard, CreditCard, UserRound, LogOut, Menu, X, Loader2, ListChecks, MessageSquare, ShieldCheck, type LucideIcon } from 'lucide-react'
-import { supabase } from '@/lib/supabase'
+import { signOut } from '@/lib/signOut'
 import { sessionUser, useAccount } from '@/lib/account'
 import Logo from './Logo'
 import { useGenerations, menuCount, runningCount } from '@/lib/generations'
@@ -28,7 +28,6 @@ const NAV: { group: string; items: { path: string; label: string; icon: LucideIc
 
 export default function Sidebar() {
     const path = usePathname()
-    const router = useRouter()
     const [email, setEmail] = useState('')
     const [open, setOpen] = useState(false)   // small screens only
     // The queue row exists only while there is something in it: reports being generated, or
@@ -40,7 +39,6 @@ export default function Sidebar() {
     const queueCount = menuCount(jobs), queueRunning = runningCount(jobs)
 
     useEffect(() => { sessionUser().then(user => setEmail(user?.email || '')) }, [])
-    const signOut = async () => { await supabase.auth.signOut(); router.replace('/login') }
 
     return (
         <>

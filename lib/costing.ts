@@ -8,7 +8,6 @@ export const TIERS = [
     { name: 'Enterprise', range: '201 – 500', price: 799, saving: '20% less', includes: 'Everything in Professional · dedicated support · custom letterhead' },
     { name: 'High enterprise', range: '501 – 999', price: 699, saving: '30% less', includes: 'Everything in Enterprise · dedicated manager · priority API access' },
 ]
-export const FREE_REPORTS = 1     // every account's first report
 
 // The price list as the database holds it (admins edit it); TIERS above is the fallback used
 // until it loads, and the seed of the price_tiers table.

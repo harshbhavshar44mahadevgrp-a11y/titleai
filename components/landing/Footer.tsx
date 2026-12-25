@@ -41,10 +41,10 @@ export function Footer() {
                     <div className="md:col-span-4">
                         <h4 className="font-mono text-[11px] uppercase tracking-[0.22em] text-luxury-gold-bright mb-6">Try it on a real file</h4>
                         <p className="font-serif text-2xl text-luxury-bg leading-snug mb-6">
-                            Your first report is free. Upload the documents and compare the draft with your own reading of the papers.
+                            Choose a pack, upload the documents and compare the draft with your own reading of the papers.
                         </p>
                         <Link href="/login?signup=1" className="group px-6 py-3.5 bg-luxury-bg text-luxury-espresso-dark text-sm font-semibold rounded-md inline-flex items-center gap-2 hover:bg-white transition-colors">
-                            Start with one free report
+                            Get started
                             <ArrowUpRight className="w-4 h-4 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
                         </Link>
                     </div>
