@@ -1870,6 +1870,16 @@ export async function POST(req: NextRequest) {
             console.log('SAVE FAILED:', saveError)
         }
 
+        // ── COUNT IT: this run produced a report, so it now uses one of the customer's reports ──
+        // The user has the report even when saving failed, so it counts either way. A run that failed
+        // earlier never gets here. Revisions are marked too, but the quota ignores them (report_id is set).
+        // A counting failure never costs the user the report: it is tried twice, then logged.
+        for (let attempt = 1; attempt <= 2; attempt++) {
+            const { data: counted, error } = await sb.rpc('complete_report_run', { p_run: runId })
+            if (!error) { if (counted !== true) console.log('COUNT: run ' + runId + ' was not marked complete (already counted, or not closed)'); break }
+            console.log('COUNT FAILED (attempt ' + attempt + ') run=' + runId + ': ' + error.message)
+        }
+
         return NextResponse.json({ success: true, report: html, verdict, lifecycle: lc, ecRows, ecMetas, summary, usage: totalUsage, reportId: savedId, version: savedVersion, saved: !saveError && !!savedId, saveError })
 
     } catch (e: any) {
